@@ -24,9 +24,9 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, EVENT_OBJECT_FOCUS, EVENT_SYSTEM_FOREGROUND, EnumWindows, GetClassNameW,
-    GetMessageW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, IsZoomed, MSG,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+    DispatchMessageW, EVENT_OBJECT_FOCUS, EVENT_SYSTEM_FOREGROUND, EnumWindows, GUITHREADINFO,
+    GetClassNameW, GetGUIThreadInfo, GetMessageW, GetWindowRect, GetWindowThreadProcessId,
+    IsWindowVisible, IsZoomed, MSG, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
 };
 
 use crate::{App, layout, uia};
@@ -117,6 +117,26 @@ static WINDOW: Mutex<Window> = Mutex::new(Window {
 });
 /// UI Automation says the focused element is a password field.
 static PASSWORD: AtomicBool = AtomicBool::new(false);
+/// UI Automation says the focused element is a box for typing in. Until it
+/// has said anything, assume so, as before it was asked.
+static FIELD: AtomicBool = AtomicBool::new(true);
+
+/// Whether keys going to `fg` are typed into a box for typing in: Windows
+/// draws a caret there, or UI Automation said so when the focus last moved.
+/// Never waits on another program, so the keyboard hook may ask.
+pub fn typing_field(fg: HWND) -> bool {
+    FIELD.load(Ordering::Relaxed) || has_caret(fg)
+}
+
+fn has_caret(fg: HWND) -> bool {
+    // SAFETY: plain queries into a zeroed struct.
+    unsafe {
+        let tid = GetWindowThreadProcessId(fg, std::ptr::null_mut());
+        let mut info: GUITHREADINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
+        GetGUIThreadInfo(tid, &mut info) != 0 && !info.hwndCaret.is_null()
+    }
+}
 
 /// Forget the cached verdict (settings changed).
 pub fn forget() {
@@ -300,6 +320,17 @@ unsafe extern "system" fn focus_changed(
     let was = PASSWORD.swap(true, Ordering::Relaxed);
     let now = AUTOMATION.with(|a| a.as_ref().is_some_and(uia::Automation::focus_is_password));
     PASSWORD.store(now, Ordering::Relaxed);
+    let field = AUTOMATION.with(|a| {
+        a.as_ref()
+            .and_then(uia::Automation::focus)
+            .is_some_and(|f| f.typeable())
+    });
+    if FIELD.swap(field, Ordering::Relaxed) != field {
+        debug!(
+            "focus {} a box for typing",
+            if field { "moved into" } else { "left" }
+        );
+    }
     if was != now {
         debug!(
             "focus {} a password field",

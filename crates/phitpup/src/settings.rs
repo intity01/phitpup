@@ -144,22 +144,77 @@ fn setup_language_path() -> PathBuf {
 /// none, and speaks their language from now on. The second value lists
 /// problems to show the user.
 pub fn load() -> (Config, Vec<String>) {
+    let mut seen = SEEN.lock().unwrap();
+    load_with(&mut seen).unwrap_or_else(|| {
+        // There is a file, but it could not be read just now (a virus
+        // scanner at sign-in, say): run on the defaults without writing them
+        // over it. Leaving `SEEN` empty makes the reload timer read the
+        // file once it can.
+        debug!("the settings file could not be read yet; using the defaults for now");
+        *seen = None;
+        (Config::default(), Vec::new())
+    })
+}
+
+/// [`load`] with `SEEN` held, so a save cannot come in between reading the
+/// file and noting its time. `None` if the file is there but unreadable.
+fn load_with(seen: &mut Option<SystemTime>) -> Option<(Config, Vec<String>)> {
     let path = path();
-    let out = match std::fs::read_to_string(&path) {
+    let out = match read(&path) {
         Ok(text) => Config::parse(&text),
-        Err(_) => {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let c = Config {
                 language: first_language(),
                 ..Config::default()
             };
             let _ = std::fs::create_dir_all(path.parent().unwrap());
-            let _ = std::fs::write(&path, c.write_to(TEMPLATE));
+            let _ = write(&path, &c.write_to(TEMPLATE));
             (c, Vec::new())
         }
+        Err(e) => {
+            debug!("could not read settings: {e}");
+            return None;
+        }
     };
-    *SEEN.lock().unwrap() = modified();
+    *seen = modified();
     crate::i18n::set(out.0.language);
-    out
+    Some(out)
+}
+
+/// Reads `path`, trying a few times while another program holds it.
+fn read(path: &std::path::Path) -> std::io::Result<String> {
+    let mut tries = 0;
+    loop {
+        match std::fs::read_to_string(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound && tries < 5 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            out => return out,
+        }
+    }
+}
+
+/// Writes `text` to `path` whole: into a file beside it, then moved over
+/// it, so whoever reads it sees the old text or the new, never half.
+fn write(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    let part = path.with_extension("toml.part");
+    std::fs::write(&part, text)?;
+    let mut tries = 0;
+    loop {
+        match std::fs::rename(&part, path) {
+            Err(e) if tries < 5 => {
+                tries += 1;
+                debug!("could not put the saved settings in place yet: {e}");
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&part);
+                return Err(e);
+            }
+            Ok(()) => return Ok(()),
+        }
+    }
 }
 
 /// The first run speaks the language Setup was run in, if that is not the
@@ -181,10 +236,13 @@ static SEEN: Mutex<Option<SystemTime>> = Mutex::new(None);
 /// Writes `config` into the file, keeping its comments and layout.
 pub fn save(config: &Config) {
     let path = path();
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|_| TEMPLATE.into());
+    // Held while writing, so the reload timer does not take this save for
+    // an edit made by hand.
+    let mut seen = SEEN.lock().unwrap();
+    let text = read(&path).unwrap_or_else(|_| TEMPLATE.into());
     let _ = std::fs::create_dir_all(path.parent().unwrap());
-    match std::fs::write(&path, config.write_to(&text)) {
-        Ok(()) => *SEEN.lock().unwrap() = modified(),
+    match write(&path, &config.write_to(&text)) {
+        Ok(()) => *seen = modified(),
         Err(e) => debug!("could not save settings: {e}"),
     }
 }
@@ -201,14 +259,14 @@ pub fn apply(config: Config) {
 
 /// Reads the file again if it changed since we last read or wrote it.
 pub fn changed_on_disk() -> Option<(Config, Vec<String>)> {
-    let now = modified();
     let mut seen = SEEN.lock().unwrap();
+    let now = modified();
     if *seen == now {
         return None;
     }
-    *seen = now;
-    drop(seen);
-    Some(load())
+    // Unreadable just now: keep the running settings and try again on the
+    // next tick (`SEEN` is left as it was).
+    load_with(&mut seen)
 }
 
 /// Opens `target` (a web address or a file) with its default program.
@@ -316,5 +374,74 @@ pub fn set_start_with_windows(on: bool) {
             RegDeleteValueW(key, name.as_ptr());
         }
         RegCloseKey(key);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Both cases in one test: they point `PHITPUP_HOME` at a folder of
+    /// their own, which is the whole process's.
+    #[test]
+    fn settings_are_never_read_half_written_or_overwritten_while_locked() {
+        let home = std::env::temp_dir().join(format!("phitpup-settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        // SAFETY: no other test in this crate reads PHITPUP_HOME.
+        unsafe { std::env::set_var("PHITPUP_HOME", &home) };
+
+        // R8: a reader running alongside saves sees whole files only.
+        let config = Config {
+            passed_words: (0..400).map(|i| format!("word{i}")).collect(),
+            ..Config::default()
+        };
+        save(&config);
+        let writer = {
+            let config = config.clone();
+            std::thread::spawn(move || {
+                for i in 0..200 {
+                    let mut c = config.clone();
+                    c.passed_words.truncate(if i % 2 == 0 { 400 } else { 10 });
+                    save(&c);
+                }
+            })
+        };
+        let mut reads = 0;
+        while !writer.is_finished() {
+            if let Ok(text) = std::fs::read_to_string(path()) {
+                let (c, problems) = Config::parse(&text);
+                assert!(
+                    problems.is_empty(),
+                    "read a half-written file: {problems:?}"
+                );
+                assert!(c.passed_words.len() >= 10, "read a half-written file");
+                reads += 1;
+            }
+        }
+        writer.join().unwrap();
+        assert!(reads > 0);
+
+        // R9: a file another program holds is not replaced by the defaults.
+        let before = std::fs::read_to_string(path()).unwrap();
+        let held = {
+            use std::os::windows::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(path())
+                .unwrap()
+        };
+        let (c, problems) = load();
+        assert!(problems.is_empty());
+        assert!(c.passed_words.is_empty(), "the defaults are used meanwhile");
+        drop(held);
+        assert_eq!(std::fs::read_to_string(path()).unwrap(), before);
+        // Readable again: the next reload picks the file up.
+        let (c, _) = changed_on_disk().expect("the file is read once it can be");
+        assert!(!c.passed_words.is_empty());
+
+        unsafe { std::env::remove_var("PHITPUP_HOME") };
+        let _ = std::fs::remove_dir_all(&home);
     }
 }

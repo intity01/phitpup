@@ -302,7 +302,14 @@ fn key_down(k: &KBDLLHOOKSTRUCT) -> bool {
     let escape = !ctrl && !alt && !win && vk == VK_ESCAPE;
     let accepting = !win && accept.matches(vk, ctrl, shift, alt);
 
-    if escape || accepting {
+    // Only while the bubble is on screen: a suggestion not drawn (yet, or
+    // at all, as in a game) must not cost the app its Tab or Esc.
+    if (escape || accepting)
+        && takes_key(
+            app.suggestion.lock().unwrap().is_some(),
+            bubble::on_screen(),
+        )
+    {
         let shown = app.suggestion.lock().unwrap().take();
         if let Some(s) = shown {
             post(app, WM_BUBBLE);
@@ -348,12 +355,16 @@ fn key_down(k: &KBDLLHOOKSTRUCT) -> bool {
     } else {
         None
     };
+    // Fixing on its own types into the app, so only where there is a box
+    // for typing in (not in a game).
+    let field = context::typing_field(fg);
     // A word whose fix the user always takes (learn_auto).
-    let learned_fix = offered.as_ref().is_some_and(|s| {
-        s.kind == Kind::Layout
-            && (app.config.lock().unwrap().auto_words).contains(&s.word.to_lowercase())
-    });
-    let auto = app.mode() == Mode::Auto;
+    let learned_fix = field
+        && offered.as_ref().is_some_and(|s| {
+            s.kind == Kind::Layout
+                && (app.config.lock().unwrap().auto_words).contains(&s.word.to_lowercase())
+        });
+    let auto = app.mode() == Mode::Auto && field;
 
     if vk == VK_SPACE && plain && !quiet && (auto || learned_fix) {
         let edit = {
@@ -442,6 +453,12 @@ fn key_down(k: &KBDLLHOOKSTRUCT) -> bool {
         }
     }
     false
+}
+
+/// Whether the accept key or Esc is PhitPup's: only when there is a
+/// suggestion and the person can see it.
+fn takes_key(suggestion: bool, on_screen: bool) -> bool {
+    suggestion && on_screen
 }
 
 /// Auto mode: `text` was just typed. If the word with it is surely in the
@@ -565,4 +582,20 @@ unsafe extern "system" fn mouse(code: i32, wparam: WPARAM, lparam: LPARAM) -> LR
     }
     // SAFETY: forwarding the unchanged arguments.
     unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tab_and_esc_are_taken_only_while_the_bubble_shows() {
+        assert!(takes_key(true, true));
+        // Worked out but not drawn: a game, a page with no text box, or
+        // keys pressed before the bubble appears.
+        assert!(!takes_key(true, false));
+        // Fading out after the word ended.
+        assert!(!takes_key(false, true));
+        assert!(!takes_key(false, false));
+    }
 }

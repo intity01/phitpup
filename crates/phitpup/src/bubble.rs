@@ -19,7 +19,7 @@
 //! [`WM_BUBBLE`](crate::WM_BUBBLE) whenever the suggestion changes.
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::time::{Duration, Instant};
 
 use phitpup_core::model::Lang;
@@ -367,6 +367,19 @@ pub fn showing() -> bool {
     underline::visible() || BUBBLE.with_borrow(|b| b.as_ref().is_some_and(|b| b.visible))
 }
 
+/// [`showing`], for the keyboard hook: the accept key and Esc are taken
+/// only while the person can see what they would act on.
+static ON_SCREEN: AtomicBool = AtomicBool::new(false);
+
+/// Whether the bubble or the underline is on screen. Any thread.
+pub fn on_screen() -> bool {
+    ON_SCREEN.load(Ordering::Relaxed)
+}
+
+fn publish() {
+    ON_SCREEN.store(showing(), Ordering::Relaxed);
+}
+
 /// Fades the bubble out now (a suggestion was accepted).
 pub fn hide() {
     underline::hide();
@@ -377,10 +390,21 @@ pub fn hide() {
             fade_out(b);
         }
     });
+    publish();
 }
 
 fn settle() {
+    settle_now();
+    publish();
+}
+
+fn settle_now() {
     let Some((typed, word, badge)) = current() else {
+        return hide();
+    };
+    // Only by a box the person types in: not in a game, on a page with no
+    // text box, or wherever the app does not say where its caret is.
+    let Some(caret) = typing_caret() else {
         return hide();
     };
     if underline_on() {
@@ -408,7 +432,7 @@ fn settle() {
         }
     }
     underline::hide();
-    show(word, badge)
+    show(word, badge, caret)
 }
 
 fn fade_out(b: &mut Bubble) {
@@ -441,9 +465,8 @@ pub(crate) fn monitor_of(p: POINT) -> (RECT, u32) {
     }
 }
 
-/// Shows `word`.
-fn show(word: String, badge: &'static str) {
-    let (anchor, caret_h) = caret();
+/// Shows `word` by the caret at `anchor`, `caret_h` tall.
+fn show(word: String, badge: &'static str, (anchor, caret_h): (POINT, i32)) {
     let (work, dpi) = monitor_of(anchor);
     let scale = dpi as f32 / 96.0;
     let hint = APP.get().map_or_else(
@@ -863,29 +886,42 @@ fn render(look: &Look) -> Image {
     }
 }
 
-/// Bottom-left of the caret in screen pixels, and its height. Apps that draw
-/// their own caret (browsers, Electron) are asked through UI Automation; if
-/// that fails too, the mouse pointer stands in for it.
-fn caret() -> (POINT, i32) {
-    caret_found().unwrap_or_else(|| {
-        debug!("bubble: by the mouse pointer; the app does not say where its caret is");
-        let mut p = POINT { x: 0, y: 0 };
-        // SAFETY: a plain query into a local.
-        unsafe { GetCursorPos(&mut p) };
-        // Clear the pointer itself.
-        (
-            POINT {
-                x: p.x,
-                y: p.y + 16,
-            },
-            16,
-        )
-    })
+/// Bottom-left of the caret and its height, if the focus is in a box the
+/// person can type in. Apps that draw their own caret (browsers, Electron)
+/// are asked through UI Automation, which also says whether the box is
+/// really for typing (a web page itself has a caret but is read-only).
+/// Worker thread.
+fn typing_caret() -> Option<(POINT, i32)> {
+    if let Some(found) = win32_caret() {
+        return Some(found);
+    }
+    let focus = AUTOMATION.with(|a| a.as_ref().and_then(uia::Automation::focus));
+    let Some(focus) = focus else {
+        debug!("bubble: not shown; nothing has the keyboard focus");
+        return None;
+    };
+    if !focus.typeable() {
+        debug!(
+            "bubble: not shown; the focus is not a box for typing (control type {}, read-only {:?}, text {})",
+            focus.control_type, focus.read_only, focus.has_text
+        );
+        return None;
+    }
+    let found = uia_caret();
+    if found.is_none() {
+        debug!("bubble: not shown; the app does not say where its caret is");
+    }
+    found
 }
 
 /// Bottom-left of the caret and its height, if the app says where it is.
 /// Worker thread (it may ask through UI Automation).
 pub(crate) fn caret_found() -> Option<(POINT, i32)> {
+    win32_caret().or_else(uia_caret)
+}
+
+/// The caret Windows draws for the foreground window, if it has one.
+fn win32_caret() -> Option<(POINT, i32)> {
     // SAFETY: plain queries.
     unsafe {
         let fg = GetForegroundWindow();
@@ -902,6 +938,11 @@ pub(crate) fn caret_found() -> Option<(POINT, i32)> {
             return Some((p, r.bottom - r.top));
         }
     }
+    None
+}
+
+/// The caret of the focused text field, by UI Automation.
+fn uia_caret() -> Option<(POINT, i32)> {
     AUTOMATION
         .with(|a| a.as_ref().and_then(uia::Automation::caret))
         .map(|r| {

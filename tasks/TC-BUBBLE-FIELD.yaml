@@ -1,0 +1,179 @@
+contract_version: "1.0"
+
+task:
+  id: "TC-BUBBLE-FIELD"
+  title: "Bubble only in real text fields; Tab only while bubble shows"
+  owner: "Intity01"
+  assignee: "claude-code"
+  created: "2026-11-27"
+  deadline: "none"
+  task_type: "bugfix"
+
+objective:
+  user_outcome: "Pressing keys where nothing is being typed (games, shortcuts, a web page with no text box) no longer pops up the PhitPup bubble or eats Tab/Esc. In a real text field, including the Claude desktop app, the bubble still shows and Tab still fixes the word instead of reaching the app's own shortcut."
+  why_now: "The owner hit both problems in daily use (games and typing in Claude desktop)."
+  non_goals:
+    - "Turning PhitPup off in games wholesale (people may still want it in game chat)"
+    - "Changing the accept key, the hotkey or any setting"
+    - "A version bump, tag, push or Store upload"
+    - "Changes to phitpup-core detection"
+
+scope:
+  allowed_paths:
+    - "crates/phitpup/src/**"
+    - "xtask/src/**"
+    - "tasks/**"
+  forbidden_paths:
+    - "crates/phitpup-core/**"
+    - "msix/**"
+    - "installer/**"
+    - "store-upload/**"
+    - "Cargo.toml"
+    - "crates/*/Cargo.toml"
+    - "**/.env*"
+  allowed_dependencies_change: false
+  allowed_schema_change: false
+
+requirements:
+  - id: R1
+    text: "The bubble is shown only when the focused element is a text field the user can type in: a Win32 caret, or a UI Automation focus that is an editable text control (not read-only). A web page or window with no text box gets no bubble."
+  - id: R2
+    text: "When the caret position cannot be found, no bubble is drawn (no mouse-pointer fallback)."
+  - id: R3
+    text: "The accept key (Tab) and Esc are taken by PhitPup only while the bubble is on screen. With no bubble showing they pass through to the app."
+  - id: R4
+    text: "Bubble, Tab accept, Esc and Shift+Backspace still work in Notepad and in an Edge text box."
+  - id: R5
+    text: "In the Claude desktop app, with the bubble showing, Tab fixes the word and Claude does not act on that Tab."
+  - id: R6
+    text: "Auto mode fixes on Space and partway through a word only happen in a real text field."
+  - id: R7
+    text: "Shift+Backspace behaves as before everywhere (it is asked for on purpose)."
+  - id: R8
+    text: "Reading the settings file while PhitPup is saving it never sees a half-written file, so no false 'some lines could not be read' warning."
+  - id: R9
+    text: "If the settings file exists but cannot be read for a moment (locked by a scanner at boot), PhitPup never writes defaults over it."
+
+constraints:
+  - "The keyboard hook must not wait on another program (no UI Automation calls on the hook thread)"
+  - "Never log what the user types; counts and reasons only"
+  - "Keep cargo fmt and clippy -D warnings clean"
+
+assumptions:
+  - "Apps with real text boxes expose either a Win32 caret or a UIA focused element with a text or value pattern"
+  - "Games mostly do not expose a text field through UIA; there only Shift+Backspace works"
+
+definition_of_done:
+  - check: "Formatting"
+    command: "cargo fmt --all --check"
+    proves: [R1, R3]
+  - check: "Clippy clean"
+    command: "cargo clippy --release --workspace --all-targets -- -D warnings"
+    proves: [R1, R3]
+  - check: "Unit tests (field rule and key-taking rule)"
+    command: "cargo test --release --workspace"
+    proves: [R1, R3, R6]
+  - check: "Settings save/reload race and locked-file tests"
+    command: "cargo test --release -p phitpup settings"
+    proves: [R8, R9]
+  - check: "No bubble and Tab passes through on an Edge page with no text box"
+    command: "cargo xtask e2e nofield"
+    proves: [R1, R2, R3]
+    negative_control:
+      command: "tasks\\neg_nofield.cmd"
+      reason: "bubble"
+  - check: "Real Notepad still works"
+    command: "cargo xtask e2e"
+    proves: [R4, R7]
+  - check: "Real Edge text box still works"
+    command: "cargo xtask e2e edge"
+    proves: [R4, R7]
+  - check: "Claude desktop: bubble shows, Tab fixes, Claude does not take the Tab"
+    proves: [R5]
+  - check: "Owner plays a game with PhitPup on and no bubble pops up"
+    proves: [R1, R3]
+
+evidence:
+  required:
+    - test_report
+    - changed_files
+    - commit_sha
+  optional:
+    - screenshot_or_video
+    - runtime_trace
+  requirement_traceability: true
+
+verification:
+  layers:
+    - static_analysis
+    - unit_tests
+    - runtime_tests
+  verifier:
+    independent: true
+    different_model: true
+    blind: true
+    tool: "claude"
+  context_for_verifier:
+    - "tasks/TC-BUBBLE-FIELD.interview.md"
+  packet_forbid:
+    - '[A-Za-z0-9._%+-]+@gmail\.com'
+  packet_secret_files: []
+  packet_exclude: []
+  max_fix_iterations: 3
+
+risk:
+  level: "medium"
+  reasons:
+    - "Changes the global keyboard hook: a mistake can eat or leak keys in every app"
+  autonomy: "human_review"
+  rollback_plan: "git revert the commit; the shipped 0.4.7 Store build is untouched"
+
+permissions:
+  credentials: "short_lived_scoped"
+  network: "none"
+  network_allowlist: []
+  production_access: false
+  sandbox: false
+
+requires_human_approval:
+  - external_api_or_message_sent
+  - deleting_data
+  - merge_to_main
+
+budget:
+  max_tokens: 600000
+  max_cost_usd: 15
+  max_wall_time: "3h"
+  on_budget_exceeded: "stop_and_report"
+
+kill_switch:
+  stop_if:
+    - "Any forbidden_path is modified"
+    - "Same test fails 3 times with the same error"
+    - "An assumption turns out to be false"
+    - "Budget exceeded"
+  on_stop: "Report blocker, current state and evidence; do not keep guessing"
+
+communication:
+  decision_log: "tasks/TC-BUBBLE-FIELD.log.md"
+  ask_before_starting_if_unclear: true
+  progress_update_every: "per milestone"
+
+learning:
+  retrospective_required: true
+  record:
+    - what_failed
+    - root_cause
+    - how_it_was_caught
+    - fix
+  promote_to_rule:
+    - test
+    - ci_gate
+  rule_over_prose: true
+
+exit_condition:
+  - all_definition_of_done_checks_pass
+  - all_required_evidence_attached
+  - independent_verification_pass
+  - human_approval_received
+  - retrospective_written

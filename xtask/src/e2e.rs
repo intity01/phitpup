@@ -5,6 +5,9 @@
 //! window that is already open (LINE, WordCraft...), typing where its focus
 //! is. Add `--quiet` for an app where PhitPup shows no bubble (code editors
 //! such as VS Code): then only Shift+Backspace and English are checked.
+//! `cargo xtask e2e nofield` types on an Edge page with no text box, as in a
+//! game: no bubble may show, and Tab must reach the page. `--exe <path>`
+//! tests that phitpup.exe instead of building one.
 //!
 //! Builds the app, asks a running PhitPup to quit (and starts it again at the
 //! end), and starts the new build with its settings in `target-e2e/home`, so
@@ -62,6 +65,11 @@ const PAGE_TITLE: &str = "PhitPup e2e";
 /// A text box that has the focus when the page opens.
 const PAGE: &str = "<!doctype html><meta charset=utf-8><title>PhitPup e2e</title>\
 <textarea autofocus spellcheck=false style=\"width:90vw;height:60vh;font-size:20px\"></textarea>";
+const NOFIELD_TITLE: &str = "PhitPup e2e nofield";
+/// No text box: the page counts the Tabs that reach it in its title, and
+/// keeps them from moving the focus.
+const NOFIELD_PAGE: &str = "<!doctype html><meta charset=utf-8><title>PhitPup e2e nofield</title><body style=\"height:90vh\"><p>No text box here.</p><script>let n=0;addEventListener('keydown',e=>{if(e.key==='Tab'){e.preventDefault();n++;document.title='PhitPup e2e nofield tabs='+n}})</script>";
+const BUBBLE_CLASS: &str = "PhitPupBubble";
 /// สวัสดี typed on a US layout.
 const SLIP: &str = "l;ylfu";
 const HELLO: &str = "\u{0E2A}\u{0E27}\u{0E31}\u{0E2A}\u{0E14}\u{0E35}";
@@ -70,29 +78,44 @@ const HELLO: &str = "\u{0E2A}\u{0E27}\u{0E31}\u{0E2A}\u{0E14}\u{0E35}";
 enum Target {
     Notepad,
     Edge,
+    /// An Edge page with no text box.
+    NoField,
     /// The open window whose title contains this.
     Window(String),
 }
 
 pub fn run(root: &Path, args: &[String]) {
     let quiet = args.iter().any(|a| a == "--quiet");
-    let args: Vec<&str> = args
-        .iter()
-        .map(String::as_str)
-        .filter(|a| *a != "--quiet")
-        .collect();
+    let mut given_exe = None;
+    let mut rest = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--quiet" => {}
+            "--exe" => given_exe = it.next().map(PathBuf::from),
+            other => rest.push(other),
+        }
+    }
+    let args = rest;
     let target = match args.as_slice() {
         [] | ["notepad"] => Target::Notepad,
         ["edge"] => Target::Edge,
+        ["nofield"] => Target::NoField,
         ["window", title] => Target::Window(title.to_string()),
-        _ => fail_early("usage: cargo xtask e2e [notepad | edge | window \"<title>\"] [--quiet]"),
+        _ => fail_early(
+            "usage: cargo xtask e2e [notepad | edge | nofield | window \"<title>\"] [--quiet] [--exe <phitpup.exe>]",
+        ),
     };
     // SAFETY: plain process setting, so screenshots are full size.
     unsafe { SetProcessDPIAware() };
     if !unlocked() {
         fail_early("the screen is locked; unlock it and run again");
     }
-    let exe = build(root);
+    let exe = match given_exe {
+        Some(exe) if exe.is_file() => exe,
+        Some(exe) => fail_early(&format!("no such file: {}", exe.display())),
+        None => build(root),
+    };
     let dir = root.join("target-e2e");
     let home = dir.join("home");
     let _ = std::fs::remove_dir_all(&home);
@@ -209,6 +232,11 @@ impl Run {
         })?;
         // The word lists for slips take a moment.
         std::thread::sleep(Duration::from_secs(3));
+        if copies_running() != 1 {
+            return Err(
+                "another PhitPup started during the test; its keys would mix with ours".into(),
+            );
+        }
 
         // Not waited for: Windows 11's Notepad may hand the file to a window
         // that is already open and stay running, or keep running itself;
@@ -232,6 +260,16 @@ impl Run {
                 }
                 PAGE_TITLE.to_string()
             }
+            Target::NoField => {
+                let page = self.dir.join("e2e-nofield.html");
+                std::fs::write(&page, NOFIELD_PAGE)
+                    .map_err(|e| format!("e2e-nofield.html: {e}"))?;
+                let args = format!("--new-window --no-first-run \"{}\"", page.display());
+                if !detached(Path::new(EDGE), &args) {
+                    return Err("could not start Microsoft Edge".into());
+                }
+                NOFIELD_TITLE.to_string()
+            }
             Target::Window(title) => title.clone(),
         };
         let mut hwnd: HWND = std::ptr::null_mut();
@@ -245,7 +283,7 @@ impl Run {
         )?;
         self.window = Some(hwnd);
         std::thread::sleep(Duration::from_millis(1500));
-        if matches!(self.target, Target::Edge) {
+        if matches!(self.target, Target::Edge | Target::NoField) {
             // The focus may be in the address bar: click into the text box,
             // which fills the middle of the page.
             front(hwnd)?;
@@ -257,6 +295,9 @@ impl Run {
 
     /// Runs the cases that fit the target; the number that failed.
     fn cases(&mut self) -> i32 {
+        if matches!(self.target, Target::NoField) {
+            return self.nofield();
+        }
         let cases: [(&str, Case); 10] = [
             ("Tab accepts the suggestion", |r| {
                 r.fresh()?;
@@ -427,6 +468,62 @@ impl Run {
             self.log.display()
         );
         failed
+    }
+
+    /// A page with no text box, as in a game: keys that would be a slip in a
+    /// text box show no bubble, and Tab reaches the page.
+    fn nofield(&mut self) -> i32 {
+        let result = (|| {
+            let hwnd = self.window.ok_or("the window is not open")?;
+            front(hwnd)?;
+            english(hwnd)?;
+            pause(300);
+            if bubble_visible() {
+                return Err("a bubble was shown before anything was typed".to_string());
+            }
+            let from = log_len(&self.log);
+            type_text(SLIP);
+            // Longer than the bubble takes to show.
+            let deadline = Instant::now() + Duration::from_millis(1500);
+            while Instant::now() < deadline {
+                if bubble_visible() {
+                    return Err("a bubble was shown on a page with no text box".to_string());
+                }
+                pause(50);
+            }
+            tap(VK_TAB, &[]);
+            pause(500);
+            let title = window_text(hwnd);
+            if !title.contains("tabs=1 ") && !title.ends_with("tabs=1") {
+                return Err(format!(
+                    "Tab did not reach the page (title {title:?}); PhitPup logged: {}",
+                    log_since(&self.log, from)
+                        .lines()
+                        .filter(|l| l.contains("bubble") || l.contains("accept"))
+                        .collect::<Vec<_>>()
+                        .join(" / ")
+                ));
+            }
+            Ok(())
+        })();
+        match result {
+            Ok(()) => {
+                println!("  ok    No bubble and Tab passes on a page with no text box");
+                println!("1 of 1 passed; PhitPup's log: {}", self.log.display());
+                0
+            }
+            Err(why) => {
+                let shot = self.dir.join("fail-nofield.bmp");
+                screenshot(&shot);
+                println!(
+                    "  FAIL  No bubble and Tab passes on a page with no text box: {why}
+        screenshot {}",
+                    shot.display()
+                );
+                println!("0 of 1 passed; PhitPup's log: {}", self.log.display());
+                1
+            }
+        }
     }
 
     /// The window in front, empty, on the US layout.
@@ -640,6 +737,13 @@ fn detached(exe: &Path, args: &str) -> bool {
     }
 }
 
+/// Whether PhitPup's bubble window is on screen.
+fn bubble_visible() -> bool {
+    let hwnd = find(BUBBLE_CLASS);
+    // SAFETY: plain query.
+    !hwnd.is_null() && unsafe { IsWindowVisible(hwnd) } != 0
+}
+
 fn find(class: &str) -> HWND {
     // SAFETY: NUL-terminated class name.
     unsafe { FindWindowW(wide(class).as_ptr(), std::ptr::null()) }
@@ -712,6 +816,40 @@ fn quit(tray: HWND) {
 
 /// Asks a running PhitPup to quit; its exe, to start again later.
 fn stop_running_copy() -> Option<PathBuf> {
+    let first = stop_tray();
+    // A copy still starting (the one an earlier run put back, or Windows'
+    // start-up task) has no tray window yet: wait for every copy to go, so
+    // two PhitPups never see the same keys.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut later = None;
+    while copies_running() > 0 {
+        if Instant::now() > deadline {
+            fail_early("another PhitPup keeps running; quit it from its tray icon and run again");
+        }
+        if !find(TRAY_CLASS).is_null() {
+            later = later.or(stop_tray());
+        }
+        pause(250);
+    }
+    first.or(later)
+}
+
+/// How many phitpup.exe processes are running, ours included.
+fn copies_running() -> usize {
+    Command::new("tasklist")
+        .args(["/FI", "IMAGENAME eq phitpup.exe", "/NH"])
+        .output()
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .filter(|l| l.to_lowercase().starts_with("phitpup.exe"))
+                .count()
+        })
+        .unwrap_or(0)
+}
+
+/// Asks the PhitPup whose tray window is open to quit; its exe.
+fn stop_tray() -> Option<PathBuf> {
     let tray = find(TRAY_CLASS);
     let exe = exe_of(tray)?;
     println!("Stopping your PhitPup for the test ({}).", exe.display());

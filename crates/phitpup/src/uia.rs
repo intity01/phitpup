@@ -10,7 +10,9 @@
 //! | IUnknown | 2 | Release |
 //! | IUIAutomation | 8 | GetFocusedElement |
 //! | IUIAutomationElement | 14 | GetCurrentPatternAs |
+//! | IUIAutomationElement | 21 | get_CurrentControlType |
 //! | IUIAutomationElement | 35 | get_CurrentIsPassword |
+//! | IUIAutomationValuePattern | 5 | get_CurrentIsReadOnly |
 //! | IUIAutomationTextPattern | 5 | GetSelection |
 //! | IUIAutomationTextRangeArray | 4 | GetElement |
 //! | IUIAutomationTextPattern2 | 10 | GetCaretRange |
@@ -41,6 +43,10 @@ const IID_TEXT_PATTERN2: GUID = GUID::from_u128(0x506a921a_fcc9_409f_b23b_37eb74
 const UIA_TEXT_PATTERN2_ID: i32 = 10024;
 const IID_TEXT_PATTERN: GUID = GUID::from_u128(0x32eba289_3583_42c9_9c59_3b6d9a1e9b6a);
 const UIA_TEXT_PATTERN_ID: i32 = 10014;
+const IID_VALUE_PATTERN: GUID = GUID::from_u128(0xa94cd8b1_0844_4cd6_9d2d_640537ab39e9);
+const UIA_VALUE_PATTERN_ID: i32 = 10002;
+const CONTROL_EDIT: i32 = 50004;
+const CONTROL_DOCUMENT: i32 = 50030;
 const ENDPOINT_START: i32 = 0;
 const ENDPOINT_END: i32 = 1;
 /// The longest word [`Automation::word_at_caret`] looks for on either side.
@@ -131,6 +137,37 @@ impl Automation {
             el.slot::<unsafe extern "system" fn(Raw, *mut i32) -> HRESULT>(35)(el.0, &mut yes)
         };
         hr >= 0 && yes != 0
+    }
+
+    /// What the focused element says about itself, to tell a box the
+    /// person types in from everything else that can have the focus.
+    pub fn focus(&self) -> Option<Focus> {
+        let el = self.focused()?;
+        let mut control_type = 0i32;
+        // SAFETY: slot 21 is get_CurrentControlType(this, *mut CONTROLTYPEID).
+        let hr = unsafe {
+            el.slot::<unsafe extern "system" fn(Raw, *mut i32) -> HRESULT>(21)(
+                el.0,
+                &mut control_type,
+            )
+        };
+        if hr < 0 {
+            return None;
+        }
+        let read_only = pattern(&el, UIA_VALUE_PATTERN_ID, &IID_VALUE_PATTERN).and_then(|vp| {
+            let mut yes = 0i32;
+            // SAFETY: slot 5 is get_CurrentIsReadOnly(this, *mut BOOL).
+            let hr = unsafe {
+                vp.slot::<unsafe extern "system" fn(Raw, *mut i32) -> HRESULT>(5)(vp.0, &mut yes)
+            };
+            (hr >= 0).then_some(yes != 0)
+        });
+        let has_text = pattern(&el, UIA_TEXT_PATTERN_ID, &IID_TEXT_PATTERN).is_some();
+        Some(Focus {
+            control_type,
+            read_only,
+            has_text,
+        })
     }
 
     /// The caret of the focused text field, in screen pixels.
@@ -292,6 +329,46 @@ impl Automation {
     }
 }
 
+/// The focused element's pattern `id`, if it has it.
+fn pattern(el: &Com, id: i32, iid: &GUID) -> Option<Com> {
+    let mut p: Raw = std::ptr::null_mut();
+    // SAFETY: slot 14 is GetCurrentPatternAs(this, id, riid, *mut Raw).
+    let hr = unsafe {
+        el.slot::<unsafe extern "system" fn(Raw, i32, *const GUID, *mut Raw) -> HRESULT>(14)(
+            el.0, id, iid, &mut p,
+        )
+    };
+    owned(hr, p)
+}
+
+/// What the focused element is, as far as typing goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Focus {
+    /// A UIA control type id (Edit is 50004, Document 50030).
+    pub control_type: i32,
+    /// What its Value pattern says, if it has one.
+    pub read_only: Option<bool>,
+    /// Whether it has the Text pattern.
+    pub has_text: bool,
+}
+
+impl Focus {
+    /// Whether this is a box the person can type in. A value that can be
+    /// changed says so either way; without one, an edit box can, and a
+    /// document can if it has text (Word, rich editors). A web page itself
+    /// is a read-only document; game windows, buttons and lists are not
+    /// text at all.
+    pub fn typeable(&self) -> bool {
+        match self.read_only {
+            Some(read_only) => !read_only,
+            None => {
+                self.control_type == CONTROL_EDIT
+                    || self.control_type == CONTROL_DOCUMENT && self.has_text
+            }
+        }
+    }
+}
+
 /// A word in the focused text field.
 pub struct WordAt {
     pub text: String,
@@ -444,6 +521,32 @@ fn rects(range: &Com) -> Vec<[f64; 4]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn focus(control_type: i32, read_only: Option<bool>, has_text: bool) -> Focus {
+        Focus {
+            control_type,
+            read_only,
+            has_text,
+        }
+    }
+
+    #[test]
+    fn only_boxes_for_typing_are_typeable() {
+        // A text box, or anything whose value can be changed.
+        assert!(focus(CONTROL_EDIT, Some(false), true).typeable());
+        assert!(focus(CONTROL_EDIT, None, false).typeable());
+        assert!(focus(50003, Some(false), false).typeable()); // an editable combo box
+        // A rich editor or Word's page.
+        assert!(focus(CONTROL_DOCUMENT, None, true).typeable());
+        // A web page with no text box: a document whose value (the
+        // address) is read-only.
+        assert!(!focus(CONTROL_DOCUMENT, Some(true), true).typeable());
+        assert!(!focus(CONTROL_EDIT, Some(true), true).typeable());
+        // A game window, a pane, a button.
+        assert!(!focus(50033, None, false).typeable());
+        assert!(!focus(50000, None, false).typeable());
+        assert!(!focus(CONTROL_DOCUMENT, None, false).typeable());
+    }
     use std::cell::Cell;
     use std::mem::ManuallyDrop;
 
