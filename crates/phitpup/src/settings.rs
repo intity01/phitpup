@@ -461,7 +461,7 @@ mod tests {
         let (c, _) = load();
         let on_disk = std::fs::read_to_string(path()).unwrap();
         assert_eq!(c.learned_words, ["jira"]);
-        assert_eq!(c.ignore_words, [long.clone()]);
+        assert_eq!(c.ignore_words, std::slice::from_ref(&long));
         assert!(
             on_disk.contains("learned_words = [\"jira\"]\r\n"),
             "{on_disk}"
