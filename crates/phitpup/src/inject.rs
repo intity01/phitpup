@@ -97,14 +97,19 @@ pub fn backspace() {
 /// Releases Shift if the user is still holding it, so the next shortcut we
 /// send is not read as Ctrl+Shift+….
 pub fn release_shift() {
-    let mut inputs = Vec::new();
-    for vk in [VK_LSHIFT, VK_RSHIFT] {
-        // SAFETY: plain key-state query.
-        if unsafe { GetAsyncKeyState(vk.into()) } < 0 {
-            inputs.push(vk_key(vk, KEYEVENTF_KEYUP));
-        }
-    }
-    send(&inputs);
+    // SAFETY: plain key-state query.
+    send(&release_inputs(
+        |vk| unsafe { GetAsyncKeyState(vk.into()) } < 0,
+    ));
+}
+
+/// Key-up events for each Shift key that `held` says is down.
+fn release_inputs(held: impl Fn(VIRTUAL_KEY) -> bool) -> Vec<INPUT> {
+    [VK_LSHIFT, VK_RSHIFT]
+        .into_iter()
+        .filter(|&vk| held(vk))
+        .map(|vk| vk_key(vk, KEYEVENTF_KEYUP))
+        .collect()
 }
 
 /// Ctrl+Insert: copy. Unlike Ctrl+C it never interrupts a terminal.
@@ -173,8 +178,20 @@ mod tests {
     }
 
     #[test]
-    fn shift_releases_carry_their_scan_codes() {
-        assert_eq!(parts(&vk_key(VK_LSHIFT, KEYEVENTF_KEYUP)).1, 0x2A);
-        assert_eq!(parts(&vk_key(VK_RSHIFT, KEYEVENTF_KEYUP)).1, 0x36);
+    fn shift_releases_carry_their_scan_codes_and_only_for_held_keys() {
+        let both: Vec<_> = release_inputs(|_| true).iter().map(parts).collect();
+        assert_eq!(
+            both,
+            [
+                (VK_LSHIFT, 0x2A, KEYEVENTF_KEYUP, TAG),
+                (VK_RSHIFT, 0x36, KEYEVENTF_KEYUP, TAG),
+            ]
+        );
+        let right: Vec<_> = release_inputs(|vk| vk == VK_RSHIFT)
+            .iter()
+            .map(parts)
+            .collect();
+        assert_eq!(right, [(VK_RSHIFT, 0x36, KEYEVENTF_KEYUP, TAG)]);
+        assert!(release_inputs(|_| false).is_empty());
     }
 }
