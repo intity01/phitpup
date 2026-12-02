@@ -143,7 +143,7 @@ pub fn learn(app: &App) {
     }
     if let Some(word) = rejected {
         debug!("a fix was undone: that word will be left alone");
-        changed |= c.ignore(&word);
+        changed |= c.reject(&word);
     }
     if let Some(word) = learned {
         debug!("a hotkey fix was kept: that word will be fixed without asking");

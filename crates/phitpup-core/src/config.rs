@@ -375,6 +375,18 @@ const KEEP_DISMISSED: usize = 100;
 pub const AUTO_AFTER: usize = 5;
 /// How many times a word is typed on past before it is the user's own.
 pub const OWN_AFTER: usize = 5;
+/// The longest text, in characters, that PitPup saves on its own. Thai has no
+/// spaces, so a longer "word" may be a whole phrase the user typed.
+pub const MAX_LEARNED: usize = 30;
+/// The lists PitPup fills on its own; `ignore_words` also holds chosen words.
+const LEARNED_LISTS: [&str; 6] = [
+    "learned_words",
+    "dismissed_words",
+    "accepted_words",
+    "auto_words",
+    "passed_words",
+    "own_words",
+];
 
 /// Adds `word` to `counts` and returns how many times it is there now,
 /// keeping the newest [`KEEP_DISMISSED`].
@@ -402,11 +414,17 @@ impl Config {
         true
     }
 
+    /// A fix was undone: leave `word` alone, unless it is too long to be
+    /// saved without being asked. False if nothing changed.
+    pub fn reject(&mut self, word: &str) -> bool {
+        learnable(&word.to_lowercase()) && self.ignore(word)
+    }
+
     /// Esc hid the suggestion for `word`; the [`DISMISSALS`]th time it is
     /// left alone. False if nothing changed.
     pub fn dismiss(&mut self, word: &str) -> bool {
         let word = word.to_lowercase();
-        if !storable(&word) || self.ignore_words.contains(&word) {
+        if !learnable(&word) || self.ignore_words.contains(&word) {
             return false;
         }
         let n = self.dismissed_words.iter().filter(|w| **w == word).count();
@@ -429,7 +447,7 @@ impl Config {
         self.dismissed_words.retain(|w| *w != word);
         self.passed_words.retain(|w| *w != word);
         let mut changed = self.dismissed_words.len() + self.passed_words.len() != n;
-        if self.learn_auto && layout && storable(&word) && !self.auto_words.contains(&word) {
+        if self.learn_auto && layout && learnable(&word) && !self.auto_words.contains(&word) {
             if count(&mut self.accepted_words, word.clone()) >= AUTO_AFTER {
                 self.accepted_words.retain(|w| *w != word);
                 self.auto_words.push(word);
@@ -444,7 +462,7 @@ impl Config {
     /// False if nothing changed.
     pub fn passed(&mut self, word: &str) -> bool {
         let word = word.to_lowercase();
-        if !self.learn_own || !storable(&word) || self.own_words.contains(&word) {
+        if !self.learn_own || !learnable(&word) || self.own_words.contains(&word) {
             return false;
         }
         if count(&mut self.passed_words, word.clone()) >= OWN_AFTER {
@@ -495,7 +513,7 @@ impl Config {
         self.ignore_words.retain(|w| *w != word);
         self.passed_words.retain(|w| *w != word);
         self.own_words.retain(|w| *w != word);
-        if !storable(&word) || word.chars().count() < 2 || self.learned_words.contains(&word) {
+        if !learnable(&word) || word.chars().count() < 2 || self.learned_words.contains(&word) {
             return false;
         }
         self.learned_words.push(word);
@@ -506,6 +524,45 @@ impl Config {
 /// Whether `s` can be stored in a settings list.
 pub fn storable(s: &str) -> bool {
     !s.trim().is_empty() && !s.contains(['"', '\\', '\n', '\r'])
+}
+
+/// Whether PitPup may save `word` on its own.
+fn learnable(word: &str) -> bool {
+    storable(word) && word.chars().count() <= MAX_LEARNED
+}
+
+/// The settings `text` without the entries longer than [`MAX_LEARNED`] in the
+/// lists PitPup fills on its own (earlier versions saved them). Every other
+/// line is left exactly as it is. `None` if there is nothing to drop.
+pub fn forget_long(text: &str) -> Option<String> {
+    let mut changed = false;
+    let out = text
+        .split_inclusive('\n')
+        .map(|line| {
+            let body = line.trim_end_matches(['\r', '\n']);
+            let kept = strip_comment(body)
+                .split_once('=')
+                .filter(|(key, _)| LEARNED_LISTS.contains(&key.trim()))
+                .and_then(|(key, value)| {
+                    let words = list(value.trim())?;
+                    let kept: Vec<String> = words
+                        .iter()
+                        .filter(|w| w.chars().count() <= MAX_LEARNED)
+                        .map(|w| format!("\"{w}\""))
+                        .collect();
+                    (kept.len() < words.len())
+                        .then(|| format!("{} = [{}]", key.trim(), kept.join(", ")))
+                });
+            match kept {
+                Some(new) => {
+                    changed = true;
+                    new + &line[body.len()..]
+                }
+                None => line.to_string(),
+            }
+        })
+        .collect();
+    changed.then_some(out)
 }
 
 /// Returns `text` with `key` set to `value` (a TOML literal such as
@@ -704,6 +761,79 @@ accept_key = \"shift+backspace\"",
         assert_eq!(Config::parse(&text), (c, vec![]));
         assert_eq!(text.lines().count(), TEMPLATE.lines().count());
         assert!(!storable("a\"b") && !storable(" ") && storable("แหก"));
+    }
+
+    #[test]
+    fn long_text_is_never_learned() {
+        let long = "ก".repeat(MAX_LEARNED + 1);
+        let mut c = Config::default();
+        c.set_learn_auto(true);
+        c.set_learn_own(true);
+        for _ in 0..AUTO_AFTER.max(OWN_AFTER).max(DISMISSALS) {
+            c.dismiss(&long);
+            c.accepted(&long, true);
+            c.passed(&long);
+        }
+        assert!(!c.learn_word(&long) && !c.reject(&long));
+        let mut expected = Config::default();
+        expected.set_learn_auto(true);
+        expected.set_learn_own(true);
+        assert_eq!(c, expected);
+    }
+
+    #[test]
+    fn long_text_limit_counts_characters_and_allows_thirty() {
+        let word = "ก".repeat(MAX_LEARNED);
+        let mut c = Config::default();
+        c.set_learn_auto(true);
+        c.set_learn_own(true);
+        assert!(c.learn_word(&word));
+        assert_eq!(c.learned_words, std::slice::from_ref(&word));
+        assert!(c.reject(&word));
+        assert_eq!(c.ignore_words, std::slice::from_ref(&word));
+        let other = "ข".repeat(MAX_LEARNED);
+        assert!(c.dismiss(&other) && c.passed(&other));
+        assert_eq!((c.dismissed_words.len(), c.passed_words.len()), (1, 1));
+        assert!(c.accepted(&other, true));
+        assert_eq!(c.accepted_words, [other]);
+    }
+
+    #[test]
+    fn long_text_saved_earlier_is_dropped_on_load() {
+        let long = "x".repeat(MAX_LEARNED + 1);
+        let keep = "ก".repeat(MAX_LEARNED);
+        let head = "# mine\r\nmode = what # a bad line stays\r\n";
+        let mut text = format!("{head}ignore_words = [\"{long}\"] # chosen\r\n");
+        for key in LEARNED_LISTS {
+            text += &format!("{key} = [\"{long}\", \"{keep}\"]\r\n");
+        }
+        let out = forget_long(&text).unwrap();
+        let (c, _) = Config::parse(&out);
+        for words in [
+            &c.learned_words,
+            &c.dismissed_words,
+            &c.accepted_words,
+            &c.auto_words,
+            &c.passed_words,
+            &c.own_words,
+        ] {
+            assert_eq!(words, std::slice::from_ref(&keep));
+        }
+        assert_eq!(c.ignore_words, std::slice::from_ref(&long));
+        assert!(out.starts_with(&format!("{head}ignore_words = [\"{long}\"] # chosen\r\n")));
+        assert_eq!(forget_long(&out), None);
+        assert_eq!(forget_long(TEMPLATE), None);
+    }
+
+    #[test]
+    fn long_text_the_user_chose_is_kept() {
+        let long = "ก".repeat(MAX_LEARNED + 20);
+        let mut c = Config::default();
+        assert!(c.ignore(&long));
+        assert_eq!(c.ignore_words, std::slice::from_ref(&long));
+        let text = c.write_to(TEMPLATE);
+        assert_eq!(forget_long(&text), None);
+        assert_eq!(Config::parse(&text).0.ignore_words, [long]);
     }
 
     #[test]

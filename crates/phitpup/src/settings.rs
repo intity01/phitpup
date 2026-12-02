@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::SystemTime;
 
-use phitpup_core::config::{Config, Language, TEMPLATE};
+use phitpup_core::config::{self, Config, Language, TEMPLATE};
 use windows_sys::Win32::Foundation::ERROR_SUCCESS;
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_SZ, RegCloseKey, RegDeleteValueW,
@@ -161,7 +161,17 @@ pub fn load() -> (Config, Vec<String>) {
 fn load_with(seen: &mut Option<SystemTime>) -> Option<(Config, Vec<String>)> {
     let path = path();
     let out = match read(&path) {
-        Ok(text) => Config::parse(&text),
+        Ok(mut text) => {
+            // Earlier versions saved long text on their own: take it out of
+            // the file as well as the running settings.
+            if let Some(clean) = config::forget_long(&text) {
+                if let Err(e) = write(&path, &clean) {
+                    debug!("could not save settings: {e}");
+                }
+                text = clean;
+            }
+            Config::parse(&text)
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let c = Config {
                 language: first_language(),
