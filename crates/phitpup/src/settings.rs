@@ -451,6 +451,32 @@ mod tests {
         let (c, _) = changed_on_disk().expect("the file is read once it can be");
         assert!(!c.passed_words.is_empty());
 
+        // Long text an earlier version saved on its own is taken out of the
+        // file itself, and the words the user chose stay.
+        let long = "x".repeat(config::MAX_LEARNED + 5);
+        let seeded = format!(
+            "mode = \"auto\"\r\nignore_words = [\"{long}\"]\r\nlearned_words = [\"{long}\", \"jira\"]\r\n"
+        );
+        std::fs::write(path(), &seeded).unwrap();
+        let (c, _) = load();
+        let on_disk = std::fs::read_to_string(path()).unwrap();
+        assert_eq!(c.learned_words, ["jira"]);
+        assert_eq!(c.ignore_words, [long.clone()]);
+        assert!(
+            on_disk.contains("learned_words = [\"jira\"]\r\n"),
+            "{on_disk}"
+        );
+        assert!(on_disk.contains(&long) && on_disk.starts_with("mode = \"auto\"\r\n"));
+        assert_eq!(
+            on_disk.matches(&long).count(),
+            1,
+            "only the chosen one stays"
+        );
+        assert!(
+            changed_on_disk().is_none(),
+            "our own cleanup is not a reload"
+        );
+
         unsafe { std::env::remove_var("PHITPUP_HOME") };
         let _ = std::fs::remove_dir_all(&home);
     }

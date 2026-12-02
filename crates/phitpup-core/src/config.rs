@@ -794,6 +794,8 @@ accept_key = \"shift+backspace\"",
         let other = "ข".repeat(MAX_LEARNED);
         assert!(c.dismiss(&other) && c.passed(&other));
         assert_eq!((c.dismissed_words.len(), c.passed_words.len()), (1, 1));
+        assert!(c.dismiss(&other) && c.dismiss(&other), "the third Esc");
+        assert_eq!(c.ignore_words, [word.clone(), other.clone()]);
         assert!(c.accepted(&other, true));
         assert_eq!(c.accepted_words, [other]);
     }
