@@ -1,0 +1,18 @@
+# Names private projects: keep out of the public repository.
+backup*
+check_backup.py
+restore-note.md
+review-2026-12-01.md
+TC-BACKUP*
+__pycache__/
+check_disk.py
+disk-*
+TC-DISK*
+disk.py
+TC-PRIVACY*
+TC-ROBLOX*
+TC-RELEASE*
+TC-BUBBLE-FIELD*
+TC-CLEANUP-*
+learnings/
+check_release.py

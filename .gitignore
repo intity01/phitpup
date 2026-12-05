@@ -8,7 +8,12 @@
 
 # Kept on the maintainer's machine only
 /.cargo/config.toml
+/.claude/
 /SPEC.md
 /research.html
 /testing/
 /store-upload
+/microsoft-store.md
+/microsoft-store-listing.md
+/signpath-application.md
+/thaiware-submission.md
