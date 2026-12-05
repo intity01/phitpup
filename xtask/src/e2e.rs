@@ -243,7 +243,12 @@ impl Run {
         // Edge too.
         let title = match &self.target {
             Target::Notepad => {
-                let child = Command::new("notepad.exe").arg(file).spawn();
+                let child = Command::new("notepad.exe")
+                    .arg(file)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn();
                 self.launched = Some(child.map_err(|e| format!("Notepad: {e}"))?);
                 // Notepad's title starts with the file's name.
                 file.file_name()
@@ -283,10 +288,10 @@ impl Run {
         )?;
         self.window = Some(hwnd);
         std::thread::sleep(Duration::from_millis(1500));
+        front(hwnd)?;
         if matches!(self.target, Target::Edge | Target::NoField) {
             // The focus may be in the address bar: click into the text box,
             // which fills the middle of the page.
-            front(hwnd)?;
             click_middle(hwnd);
             pause(300);
         }
@@ -532,14 +537,9 @@ impl Run {
         // Someone clicked elsewhere: stop rather than type into their window.
         // SAFETY: plain query.
         let now = unsafe { GetForegroundWindow() };
-        if now != hwnd && self.typed {
-            self.stopped = true;
-            return Err(
-                "another window came to the front; stopped so nothing is typed into it".into(),
-            );
-        }
-        self.typed = true;
-        front(hwnd)?;
+        focus_for_case(now == hwnd, &mut self.typed, &mut self.stopped, || {
+            front(hwnd)
+        })?;
         tap(b'A' as u16, &[VK_CONTROL]);
         tap(VK_DELETE, &[]);
         english(hwnd)?;
@@ -591,7 +591,11 @@ impl Run {
     }
 
     fn text(&mut self) -> Result<String, String> {
-        front(self.window.ok_or("the window is not open")?)?;
+        let hwnd = self.window.ok_or("the window is not open")?;
+        if let Err(e) = front(hwnd) {
+            self.stopped = true;
+            return Err(e);
+        }
         set_clipboard_text("");
         tap(b'A' as u16, &[VK_CONTROL]);
         tap(b'C' as u16, &[VK_CONTROL]);
@@ -612,6 +616,9 @@ impl Run {
         // Started again, PhitPup shows the running copy's settings window.
         Command::new(&self.exe)
             .env("PHITPUP_HOME", &self.home)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
             .spawn()
             .map_err(|e| format!("open the settings window: {e}"))?;
         let mut hwnd: HWND = std::ptr::null_mut();
@@ -667,17 +674,21 @@ impl Run {
     /// stops the test copy and puts back the clipboard and the PhitPup that
     /// was running.
     fn finish(&mut self) {
-        if let Some(hwnd) = self.window.take()
-            && front(hwnd).is_ok()
-        {
-            tap(b'A' as u16, &[VK_CONTROL]);
-            tap(VK_DELETE, &[]);
-            if matches!(self.target, Target::Notepad) {
-                tap(b'S' as u16, &[VK_CONTROL]);
-                pause(300);
-            }
-            if !matches!(self.target, Target::Window(_)) {
-                tap(b'W' as u16, &[VK_CONTROL]);
+        if let Some(hwnd) = self.window.take() {
+            if front(hwnd).is_ok() {
+                tap(b'A' as u16, &[VK_CONTROL]);
+                tap(VK_DELETE, &[]);
+                if matches!(self.target, Target::Notepad) {
+                    tap(b'S' as u16, &[VK_CONTROL]);
+                    pause(300);
+                }
+                if !matches!(self.target, Target::Window(_)) {
+                    tap(b'W' as u16, &[VK_CONTROL]);
+                    pause(300);
+                }
+            } else if !matches!(self.target, Target::Window(_)) {
+                // SAFETY: closing the test window we opened when it could not be focused.
+                unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
                 pause(300);
             }
         }
@@ -1131,5 +1142,64 @@ fn screenshot(path: &Path) {
         out.extend([0u8; 24]);
         out.extend(px);
         let _ = std::fs::write(path, out);
+    }
+}
+
+fn focus_for_case(
+    hwnd_is_front: bool,
+    typed: &mut bool,
+    stopped: &mut bool,
+    bring_front: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    if !hwnd_is_front && *typed {
+        *stopped = true;
+        return Err("another window came to the front; stopped so nothing is typed into it".into());
+    }
+    if let Err(e) = bring_front() {
+        *stopped = true;
+        return Err(e);
+    }
+    *typed = true;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::focus_for_case;
+
+    #[test]
+    fn first_case_front_failure_stops_without_marking_typed() {
+        let mut typed = false;
+        let mut stopped = false;
+        let res = focus_for_case(false, &mut typed, &mut stopped, || {
+            Err("could not bring the window to the front".into())
+        });
+        assert!(res.is_err());
+        assert!(!typed);
+        assert!(stopped);
+    }
+
+    #[test]
+    fn focus_loss_after_typing_stops_without_calling_bring_front() {
+        let mut typed = true;
+        let mut stopped = false;
+        let mut called = false;
+        let res = focus_for_case(false, &mut typed, &mut stopped, || {
+            called = true;
+            Ok(())
+        });
+        assert!(res.is_err());
+        assert!(!called);
+        assert!(stopped);
+    }
+
+    #[test]
+    fn focus_success_marks_typed_and_keeps_running() {
+        let mut typed = false;
+        let mut stopped = false;
+        let res = focus_for_case(true, &mut typed, &mut stopped, || Ok(()));
+        assert!(res.is_ok());
+        assert!(typed);
+        assert!(!stopped);
     }
 }
