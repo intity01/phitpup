@@ -329,15 +329,17 @@ impl Config {
 
     /// Returns `text` with every setting replaced by this config's value.
     pub fn write_to(&self, text: &str) -> String {
-        let quoted = |s: &str| format!("\"{s}\"");
         let array = |v: &[String]| {
             format!(
                 "[{}]",
-                v.iter().map(|s| quoted(s)).collect::<Vec<_>>().join(", ")
+                v.iter()
+                    .map(|s| format_string(s))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             )
         };
-        let mut t = set(text, "mode", &quoted(self.mode.as_str()));
-        t = set(&t, "language", &quoted(self.language.as_str()));
+        let mut t = set(text, "mode", &format_string(self.mode.as_str()));
+        t = set(&t, "language", &format_string(self.language.as_str()));
         t = set(&t, "underline", &self.underline.to_string());
         t = set(&t, "spelling", &self.spelling.to_string());
         t = set(&t, "typos", &self.typos.to_string());
@@ -359,10 +361,14 @@ impl Config {
         t = set(&t, "learn_own", &self.learn_own.to_string());
         t = set(&t, "passed_words", &array(&self.passed_words));
         t = set(&t, "own_words", &array(&self.own_words));
-        t = set(&t, "hotkey", &quoted(&self.hotkey.to_string()));
+        t = set(&t, "hotkey", &format_string(&self.hotkey.to_string()));
         t = set(&t, "double_shift", &self.double_shift.to_string());
         t = set(&t, "remind_updates", &self.remind_updates.to_string());
-        set(&t, "accept_key", &quoted(&self.accept_key.to_string()))
+        set(
+            &t,
+            "accept_key",
+            &format_string(&self.accept_key.to_string()),
+        )
     }
 }
 
@@ -548,7 +554,7 @@ pub fn forget_long(text: &str) -> Option<String> {
                     let kept: Vec<String> = words
                         .iter()
                         .filter(|w| w.chars().count() <= MAX_LEARNED)
-                        .map(|w| format!("\"{w}\""))
+                        .map(|w| format_string(w))
                         .collect();
                     (kept.len() < words.len())
                         .then(|| format!("{} = [{}]", key.trim(), kept.join(", ")))
@@ -589,22 +595,65 @@ pub fn set(text: &str, key: &str, value: &str) -> String {
     out
 }
 
+fn format_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            _ => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 /// The part of `line` before a `#` that is not inside a string.
 fn strip_comment(line: &str) -> &str {
     let mut quoted = false;
+    let mut escaped = false;
     for (i, c) in line.char_indices() {
-        match c {
-            '"' => quoted = !quoted,
-            '#' if !quoted => return &line[..i],
-            _ => {}
+        if quoted {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                quoted = false;
+            }
+        } else {
+            match c {
+                '"' => quoted = true,
+                '#' => return &line[..i],
+                _ => {}
+            }
         }
     }
     line
 }
 
+fn parse_quoted(s: &str) -> Option<(String, &str)> {
+    let body = s.strip_prefix('"')?;
+    let mut out = String::new();
+    let mut chars = body.char_indices();
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '"' => return Some((out, &body[i + 1..])),
+            '\\' => match chars.next()?.1 {
+                '\\' => out.push('\\'),
+                '"' => out.push('"'),
+                _ => return None,
+            },
+            _ => out.push(c),
+        }
+    }
+    None
+}
+
 fn string(v: &str) -> Option<String> {
-    let inner = v.strip_prefix('"')?.strip_suffix('"')?;
-    (!inner.contains('"')).then(|| inner.to_string())
+    let (s, rest) = parse_quoted(v)?;
+    rest.is_empty().then_some(s)
 }
 
 fn boolean(v: &str) -> Option<bool> {
@@ -621,13 +670,18 @@ fn shortcut(v: &str) -> Option<Hotkey> {
 
 /// A one-line array of strings (exe names, words), lowercased.
 fn list(v: &str) -> Option<Vec<String>> {
-    let inner = v.strip_prefix('[')?.strip_suffix(']')?;
-    inner
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| string(s).map(|s| s.to_lowercase()))
-        .collect()
+    let mut rest = v.strip_prefix('[')?.strip_suffix(']')?.trim();
+    let mut items = Vec::new();
+    while !rest.is_empty() {
+        let (s, after) = parse_quoted(rest)?;
+        items.push(s.to_lowercase());
+        rest = after.trim_start();
+        if rest.is_empty() {
+            break;
+        }
+        rest = rest.strip_prefix(',')?.trim_start();
+    }
+    Some(items)
 }
 
 #[cfg(test)]
@@ -897,5 +951,50 @@ accept_key = \"shift+backspace\"",
 
         let text = set("off_apps = []\n", "mode", "\"suggest\"");
         assert_eq!(text, "off_apps = []\nmode = \"suggest\"\n");
+    }
+
+    #[test]
+    fn list_preserves_commas_hashes_and_brackets() {
+        let c = Config {
+            ignore_words: vec!["a,b".into(), "x # y".into(), "[tag]".into()],
+            off_apps: vec!["one,two.exe".into()],
+            ..Config::default()
+        };
+        let text = c.write_to(TEMPLATE);
+        let (parsed, problems) = Config::parse(&text);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(parsed.ignore_words, c.ignore_words);
+        assert_eq!(parsed.off_apps, c.off_apps);
+
+        let long = "ก,ข".repeat(12);
+        let line = format!("learned_words = [\"{long}\", \"a,b # [c]\"]\n");
+        let cleaned = forget_long(&line).unwrap();
+        let (after, problems) = Config::parse(&cleaned);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(after.learned_words, ["a,b # [c]"]);
+    }
+
+    #[test]
+    fn list_handles_escapes_and_rejects_malformed_arrays() {
+        assert_eq!(list("[]"), Some(vec![]));
+        assert_eq!(list("[ ]"), Some(vec![]));
+        assert_eq!(
+            list(r#"["A\"B", "C\\D",]"#),
+            Some(vec![r#"a"b"#.into(), r"c\d".into()])
+        );
+        assert_eq!(
+            strip_comment(r##"ignore_words = ["a\"#b"] # tail"##),
+            r##"ignore_words = ["a\"#b"] "##
+        );
+
+        for bad in [
+            r#"["a", , "b"]"#,
+            r#"[ , ]"#,
+            r#"["a" "b"]"#,
+            r#"["unclosed]"#,
+            "[game.exe]",
+        ] {
+            assert_eq!(list(bad), None, "expected {bad} to be rejected");
+        }
     }
 }
