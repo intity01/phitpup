@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use phitpup_core::config::Config;
 use windows_sys::Win32::Graphics::Gdi::HDC;
 
-use super::render::{Builder, LINE};
+use super::render::{Builder, LINE, Shape};
 use super::theme::{DARK, F, H, LIGHT, R, SIDEBAR};
 use super::{Hit, PAGES, Page, Win};
 use crate::i18n::t;
@@ -80,29 +80,26 @@ pub(in crate::window) fn build<'a>(win: &'a Win, c: &Config, dc: HDC) -> Builder
         input: None,
         bottom: 0.0,
     };
-    let y = 28.0 - win.scroll;
-    b.bottom = match win.page {
-        Page::Start => start::start(&mut b, c, y),
-        Page::General => general::general(&mut b, c, y),
-        Page::Programs => programs::programs_page(&mut b, c, y),
-        Page::Words => words::words(&mut b, c, win, y),
-        Page::Shortcuts => shortcuts::shortcuts(&mut b, c, win, y),
-        Page::About => about::about(&mut b, c, y),
-    } + 28.0;
-
-    // Keyboard focus ring (Tab moves it).
-    if let Some(kb) = win.kb
-        && let Some((r, _)) = b.hits.iter().find(|(_, h)| *h == kb)
-    {
-        let r = *r;
-        b.stroke(r.inset(-2.0), 6.0, pal.accent);
-        b.stroke(r.inset(-1.0), 5.0, pal.accent);
-    }
-
-    // Drawn last so it sits over scrolled content; its hits come last, so
-    // `hit_at` finds them first.
-    b.fill(R::new(0.0, 0.0, SIDEBAR, H), 0.0, pal.bg);
+    let top = 28.0 - win.scroll;
+    let bottom = match win.page {
+        Page::Start => start::start(&mut b, c, top),
+        Page::General => general::general(&mut b, c, top),
+        Page::Programs => programs::programs_page(&mut b, c, top),
+        Page::Words => words::words(&mut b, c, win, top),
+        Page::Shortcuts => shortcuts::shortcuts(&mut b, c, win, top),
+        Page::About => about::about(&mut b, c, top),
+    };
+    b.bottom = bottom + 32.0;
     sidebar(&mut b, win.page);
+    // The keyboard focus ring, drawn in pen colour around the focused item.
+    if let Some(&(r, _)) = win.kb.and_then(|k| b.hits.iter().find(|&&(_, h)| h == k)) {
+        b.shapes.push(Shape::Stroke {
+            r: R::new(r.x - 2.0, r.y - 2.0, r.w + 4.0, r.h + 4.0),
+            rad: 6.0,
+            width: 2.0,
+            c: pal.accent,
+        });
+    }
     b
 }
 

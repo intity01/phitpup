@@ -92,6 +92,34 @@ fn language_choices() {
     unsafe { DeleteDC(dc) };
 }
 
+#[test]
+fn sidebar_focus_ring_draws_with_two_px_stroke() {
+    // SAFETY: a memory DC made here and freed at the end.
+    let dc = unsafe { CreateCompatibleDC(std::ptr::null_mut()) };
+    let c = Config::default();
+    let mut win = test_win(Page::Start, 96, false, 0.0);
+    win.kb = Some(Hit::Nav(Page::General));
+    let b = build(&win, &c, dc);
+    let nav_rect = b
+        .hits
+        .iter()
+        .find(|&&(_, h)| h == Hit::Nav(Page::General))
+        .unwrap()
+        .0;
+    let has_ring = b.shapes.iter().any(|s| {
+        matches!(
+            s,
+            super::render::Shape::Stroke { r, width, .. }
+                if (*width - 2.0).abs() < 1e-6
+                    && (r.x - (nav_rect.x - 2.0)).abs() < 1e-6
+                    && (r.y - (nav_rect.y - 2.0)).abs() < 1e-6
+        )
+    });
+    assert!(has_ring, "sidebar item should have a 2px focus ring");
+    // SAFETY: the DC made above.
+    unsafe { DeleteDC(dc) };
+}
+
 /// Writes every page, light and dark, at 100% and 150%, as BMP files into
 /// `PHITPUP_PREVIEW_DIR`, to look at without a live desktop:
 /// `cargo test -p phitpup window_preview -- --ignored`
