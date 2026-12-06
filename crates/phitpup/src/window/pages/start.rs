@@ -9,24 +9,30 @@ use crate::i18n::t;
 pub(super) fn start(b: &mut Builder, c: &Config, y: f32) -> f32 {
     let p = b.pal;
     let mut y = b.title(y, t("Getting started"));
-    y += b.para(LEFT + 8.0, y, WIDTH - 16.0, t("PhitPup is running. It has no window of its own: it waits by the clock at the bottom right of the screen (under ^ if you do not see its icon) and fixes text typed in the wrong keyboard layout."), F::Body, p.text);
+    y += b.para(
+        LEFT + 8.0,
+        y,
+        WIDTH - 16.0,
+        t("PhitPup waits by the clock, bottom right (under ^ if hidden)."),
+        F::Body,
+        p.text,
+    );
     y += 22.0;
 
-    let fix = c.hotkey.label();
     let steps = [
         (
             t("While you type"),
-            t("A bubble shows the fix under the word. {key} takes it; Esc leaves the word as typed.").replace("{key}", &c.accept_key.label()),
+            t("{key} takes the fix, Esc leaves it.").replace("{key}", &c.accept_key.label()),
             c.accept_key.caps(),
         ),
         (
             t("Just typed it"),
-            t("{key} fixes the last word. Press again to reach one more word back, and once more to undo.").replace("{key}", &fix),
+            t("Press again: one more word back, then undo.").to_string(),
             c.hotkey.caps(),
         ),
         (
             t("An older word"),
-            t("Click on the word, or select the text, then press {key}.").replace("{key}", &fix),
+            t("Click the word or select text, then press.").to_string(),
             c.hotkey.caps(),
         ),
     ];

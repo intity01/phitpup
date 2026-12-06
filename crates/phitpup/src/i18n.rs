@@ -69,21 +69,15 @@ fn thai_for(en: &str) -> Option<&'static str> {
     Some(match en {
         // Pages
         "Getting started" => "เริ่มใช้งาน",
-        "PhitPup is running. It has no window of its own: it waits by the clock at the bottom right of the screen (under ^ if you do not see its icon) and fixes text typed in the wrong keyboard layout." => {
-            "ผิดปุ๊บทำงานอยู่แล้ว ไม่มีหน้าต่างของตัวเอง แต่รออยู่ข้างนาฬิกาที่มุมขวาล่างของจอ (กด ^ ถ้าไม่เห็น) คอยแก้ข้อความที่พิมพ์ผิดภาษาให้"
+        "PhitPup waits by the clock, bottom right (under ^ if hidden)." => {
+            "ผิดปุ๊บรออยู่ข้างนาฬิกา มุมขวาล่าง (กด ^ ถ้าไม่เห็น)"
         }
         "While you type" => "ระหว่างพิมพ์",
-        "A bubble shows the fix under the word. {key} takes it; Esc leaves the word as typed." => {
-            "ป้ายจะขึ้นใต้คำ พร้อมคำที่ถูก กด {key} เพื่อรับ กด Esc ถ้าตั้งใจพิมพ์แบบนั้น"
-        }
+        "{key} takes the fix, Esc leaves it." => "กด {key} รับคำที่ถูก · Esc ปล่อยไว้",
         "Just typed it" => "พิมพ์ไปแล้ว",
-        "{key} fixes the last word. Press again to reach one more word back, and once more to undo." => {
-            "กด {key} เพื่อแก้คำล่าสุด กดซ้ำเพื่อย้อนไปอีกคำ กดอีกครั้งเพื่อยกเลิก"
-        }
+        "Press again: one more word back, then undo." => "กดซ้ำ ย้อนไปอีกคำ · กดอีกทียกเลิก",
         "An older word" => "คำเก่าที่ผ่านไปแล้ว",
-        "Click on the word, or select the text, then press {key}." => {
-            "คลิกที่คำนั้น หรือลากเลือกข้อความ แล้วกด {key}"
-        }
+        "Click the word or select text, then press." => "คลิกที่คำหรือลากเลือก แล้วกด",
         "Try it in Notepad" => "ลองใน Notepad",
         "Type l;ylfu there and see." => "ลองพิมพ์ l;ylfu ดู",
         "General" => "ทั่วไป",
@@ -99,26 +93,16 @@ fn thai_for(en: &str) -> Option<&'static str> {
 
         // General
         "PhitPup is on" => "ผิดปุ๊บเปิดอยู่",
-        "Watching for text typed in the wrong layout." => "คอยดูข้อความที่พิมพ์ผิดภาษาอยู่",
         "Paused. Every key passes through untouched." => "หยุดชั่วคราว ทุกปุ่มที่กดผ่านไปตามปกติ",
-        "The settings window, tray menu and messages." => "หน้าตั้งค่า เมนูที่ไอคอน และข้อความต่างๆ",
         "Like Windows" => "ตาม Windows",
         "When to offer a fix" => "จะให้แก้ตอนไหน",
-        "The hotkey always works." => "ปุ่มลัดใช้ได้เสมอ",
         "Suggest while typing" => "เสนอคำที่ถูกระหว่างพิมพ์",
-        "A bubble shows the fix. {key} accepts it, Esc hides it." => {
-            "ป้ายเล็ก ๆ บอกคำที่ถูก กด {key} เพื่อใช้ หรือ Esc เพื่อซ่อน"
-        }
+        "{key} accepts, Esc hides." => "กด {key} ใช้ · Esc ซ่อน",
         "Fix automatically on Space or Enter" => "แก้ให้เองเมื่อกด Space หรือ Enter",
-        "Only words it is very sure about. A note shows each fix; {key} right after undoes it." => {
-            "เฉพาะคำที่มั่นใจมาก มีป้ายบอกทุกครั้งที่แก้ กด {key} ทันทีเพื่อคืนคำเดิม"
-        }
+        "Only sure words. {key} undoes." => "เฉพาะคำที่มั่นใจ · {key} คืนคำเดิม",
         "Only when I press {key}" => "เฉพาะตอนกด {key}",
-        "Fixes the last word; press again to reach further back." => {
-            "แก้คำล่าสุด กดอีกครั้งเพื่อย้อนไปคำก่อนหน้า"
-        }
+        "Press again to go one word back." => "กดซ้ำ ย้อนไปอีกคำ",
         "Underline the word instead of a bubble" => "ขีดเส้นใต้คำแทนป้าย",
-        "Apps that cannot show it get the bubble." => "โปรแกรมที่ขีดเส้นใต้ไม่ได้จะยังเห็นป้าย",
         "Fix Thai typed in the wrong order" => "แก้ภาษาไทยที่พิมพ์สลับลำดับ",
         "Such as เเม่ → แม่, ทํา → ทำ, ก่ี → กี่. Tab accepts." => {
             "เช่น เเม่ → แม่, ทํา → ทำ, ก่ี → กี่ กด Tab เพื่อแก้"
@@ -132,24 +116,14 @@ fn thai_for(en: &str) -> Option<&'static str> {
             "เช่น ส้วสดี \u{2192} สวัสดี และ teh \u{2192} the เสนอให้เท่านั้น ไม่แก้เอง"
         }
         "Show the bubble above the line" => "แสดงฟองเหนือบรรทัด",
-        "Keeps search suggestions and other lists in view." => {
-            "ไม่บังรายการที่เด้งใต้ช่องพิมพ์ เช่น คำค้นที่แนะนำ"
-        }
+        "Keeps search suggestions in view." => "ไม่บังคำค้นที่แนะนำ",
         "Leave it" => "ไม่ต้องแก้",
         "Fix on its own after 5 Tabs" => "แก้เองเมื่อกด Tab คำเดิมครบ 5 ครั้ง",
-        "A word whose fix you take 5 times is then fixed on Space." => {
-            "คำที่คุณกดแก้ครบ 5 ครั้ง จะแก้ให้เองตอนเว้นวรรค"
-        }
-        "Keeps those words and how often you took their fix on this computer only. Turning it off forgets them." => {
-            "เก็บคำเหล่านั้นและจำนวนครั้งที่กดแก้ไว้ในเครื่องนี้เท่านั้น ปิดแล้วจะลืมทั้งหมด"
-        }
+        "Taken 5 times \u{2192} fixed on Space." => "รับครบ 5 ครั้ง \u{2192} แก้เองตอนเว้นวรรค",
+        "Kept on this PC only. Off forgets them." => "เก็บในเครื่องนี้เท่านั้น ปิดแล้วลืมทั้งหมด",
         "Learn my own words" => "จำคำของฉัน",
-        "A word you type on past 5 times is no longer offered." => {
-            "คำที่ถูกเสนอแก้แต่คุณพิมพ์ต่อครบ 5 ครั้ง จะไม่เสนออีก"
-        }
-        "Keeps only words PhitPup offered to fix, on this computer only; nothing else you type. Turning it off forgets them." => {
-            "เก็บเฉพาะคำที่ผิดปุ๊บเคยเสนอแก้ ไว้ในเครื่องนี้เท่านั้น ไม่เก็บคำอื่นที่คุณพิมพ์ ปิดแล้วจะลืมทั้งหมด"
-        }
+        "Typed past 5 times \u{2192} not offered again." => "พิมพ์ต่อครบ 5 ครั้ง \u{2192} ไม่เสนออีก",
+        "Only words it offered to fix, on this PC only." => "เก็บแค่คำที่เคยเสนอแก้ ในเครื่องนี้เท่านั้น",
         "Fixed on their own ({n})" => "แก้เอง ({n})",
         "Words whose fix you take with the accept key 5 times show up here." => {
             "คำที่คุณกดแก้ครบ 5 ครั้งจะขึ้นที่นี่"
@@ -160,7 +134,6 @@ fn thai_for(en: &str) -> Option<&'static str> {
         }
         "Forget what it learned" => "ลืมสิ่งที่เรียนรู้",
         "Start with Windows" => "เปิดพร้อม Windows",
-        "Run PhitPup when you sign in." => "เปิดผิดปุ๊บเมื่อเข้าสู่ระบบ",
         "Turn off in full-screen windows" => "ปิดในหน้าต่างเต็มจอ",
         "Games, videos and presentations." => "เกม วิดีโอ และงานนำเสนอ",
         "Settings file" => "ไฟล์ตั้งค่า",
@@ -189,13 +162,8 @@ fn thai_for(en: &str) -> Option<&'static str> {
         }
 
         // Words
-        "Words PhitPup should leave alone, and words it should always fix. Add them as you type them." => {
-            "คำที่ไม่ต้องให้ผิดปุ๊บแก้ และคำที่ให้แก้เสมอ เพิ่มได้ตอนพิมพ์"
-        }
         "Learn from my corrections" => "เรียนรู้จากที่ฉันแก้",
-        "Remembers fixes you undo, keep, or hide with Esc 3 times." => {
-            "จำคำที่คุณคืนกลับหรือเก็บไว้ และคำที่กด Esc ซ่อนครบ 3 ครั้ง"
-        }
+        "Remembers what you undo, keep, or hide 3 times." => "จำคำที่คุณคืนกลับ เก็บไว้ หรือซ่อนครบ 3 ครั้ง",
         "A word to leave alone, e.g. gdp" => "คำที่ไม่ต้องแก้ เช่น gdp",
         "Add" => "เพิ่ม",
         "Leave alone ({n})" => "ไม่ต้องแก้ ({n})",
@@ -369,11 +337,11 @@ mod tests {
     #[test]
     fn thai_keeps_placeholders() {
         let keys = [
-            "A bubble shows the fix under the word. {key} takes it; Esc leaves the word as typed.",
-            "{key} fixes the last word. Press again to reach one more word back, and once more to undo.",
-            "Click on the word, or select the text, then press {key}.",
-            "A bubble shows the fix. {key} accepts it, Esc hides it.",
-            "Only words it is very sure about. A note shows each fix; {key} right after undoes it.",
+            "{key} takes the fix, Esc leaves it.",
+            "Press again: one more word back, then undo.",
+            "Click the word or select text, then press.",
+            "{key} accepts, Esc hides.",
+            "Only sure words. {key} undoes.",
             "Only when I press {key}",
             "No bubble: only {key} works here.",
             "Leave alone ({n})",

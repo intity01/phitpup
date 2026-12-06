@@ -208,7 +208,10 @@ impl Builder<'_> {
         let x = LEFT + 8.0;
         let tw = WIDTH - 8.0 - 220.0;
         if caption.is_empty() {
-            self.text(R::new(x, cy - 10.0, tw, 20.0), title, F::Body, p.text, LINE);
+            // A setting without a caption keeps its strong title; the short
+            // label rows on About (52 px) stay regular.
+            let font = if head >= 60.0 { F::Strong } else { F::Body };
+            self.text(R::new(x, cy - 10.0, tw, 20.0), title, font, p.text, LINE);
         } else {
             self.text(
                 R::new(x, cy - 19.0, tw, 20.0),

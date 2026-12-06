@@ -13,7 +13,7 @@ pub(super) fn general(b: &mut Builder, c: &Config, y: f32) -> f32 {
 
     let on = !paused();
     let caption = if on {
-        t("Watching for text typed in the wrong layout.")
+        ""
     } else {
         t("Paused. Every key passes through untouched.")
     };
@@ -22,14 +22,7 @@ pub(super) fn general(b: &mut Builder, c: &Config, y: f32) -> f32 {
     y += 72.0;
 
     // In both languages, for someone who cannot read the one shown.
-    let (cy, _) = b.row(
-        y,
-        68.0,
-        68.0,
-        "ภาษา · Language",
-        t("The settings window, tray menu and messages."),
-        None,
-    );
+    let (cy, _) = b.row(y, 68.0, 68.0, "ภาษา · Language", "", None);
     let choices = [
         (Language::Auto, t("Like Windows")),
         (Language::Thai, "ไทย"),
@@ -64,30 +57,21 @@ pub(super) fn general(b: &mut Builder, c: &Config, y: f32) -> f32 {
         (
             Mode::Suggest,
             t("Suggest while typing").to_string(),
-            t("A bubble shows the fix. {key} accepts it, Esc hides it.")
-                .replace("{key}", &c.accept_key.label()),
+            t("{key} accepts, Esc hides.").replace("{key}", &c.accept_key.label()),
         ),
         (
             Mode::Auto,
             t("Fix automatically on Space or Enter").to_string(),
-            t("Only words it is very sure about. A note shows each fix; {key} right after undoes it.")
-                .replace("{key}", &c.hotkey.label()),
+            t("Only sure words. {key} undoes.").replace("{key}", &c.hotkey.label()),
         ),
         (
             Mode::Manual,
             t("Only when I press {key}").replace("{key}", &c.hotkey.label()),
-            t("Fixes the last word; press again to reach further back.").to_string(),
+            t("Press again to go one word back.").to_string(),
         ),
     ];
     let h = 68.0 + 56.0 * options.len() as f32 + 6.0;
-    b.row(
-        y,
-        h,
-        68.0,
-        t("When to offer a fix"),
-        t("The hotkey always works."),
-        None,
-    );
+    b.row(y, h, 68.0, t("When to offer a fix"), "", None);
     for (i, (mode, title, caption)) in options.iter().enumerate() {
         let r = R::new(LEFT + 1.0, y + 66.0 + i as f32 * 56.0, WIDTH - 2.0, 54.0);
         let hovered = b.hit(r, Hit::Mode(*mode));
@@ -131,13 +115,13 @@ pub(super) fn general(b: &mut Builder, c: &Config, y: f32) -> f32 {
     let toggles = [
         (
             t("Underline the word instead of a bubble"),
-            t("Apps that cannot show it get the bubble."),
+            "",
             Hit::Underline,
             c.underline,
         ),
         (
             t("Show the bubble above the line"),
-            t("Keeps search suggestions and other lists in view."),
+            t("Keeps search suggestions in view."),
             Hit::BubbleAbove,
             c.bubble_above,
         ),
@@ -169,7 +153,7 @@ pub(super) fn general(b: &mut Builder, c: &Config, y: f32) -> f32 {
         ),
         (
             t("Start with Windows"),
-            t("Run PhitPup when you sign in."),
+            "",
             Hit::Startup,
             settings::starts_with_windows(),
         ),

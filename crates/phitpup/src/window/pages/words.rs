@@ -10,15 +10,7 @@ use crate::i18n::t;
 pub(super) fn words(b: &mut Builder, c: &Config, win: &Win, y: f32) -> f32 {
     let p = b.pal;
     let mut y = b.title(y, t("Words"));
-    y += b.para(
-        LEFT,
-        y,
-        WIDTH,
-        t("Words PhitPup should leave alone, and words it should always fix. Add them as you type them."),
-        F::Body,
-        p.sub,
-    );
-    y += 16.0;
+    y += 4.0;
 
     let hotkey = c.hotkey.label();
     let (cy, hovered) = b.row(
@@ -26,7 +18,7 @@ pub(super) fn words(b: &mut Builder, c: &Config, win: &Win, y: f32) -> f32 {
         68.0,
         68.0,
         t("Learn from my corrections"),
-        t("Remembers fixes you undo, keep, or hide with Esc 3 times."),
+        t("Remembers what you undo, keep, or hide 3 times."),
         Some(Hit::Learn),
     );
     b.toggle(cy, c.learn, hovered);
@@ -38,7 +30,7 @@ pub(super) fn words(b: &mut Builder, c: &Config, win: &Win, y: f32) -> f32 {
         68.0,
         68.0,
         t("Fix on its own after 5 Tabs"),
-        t("A word whose fix you take 5 times is then fixed on Space."),
+        t("Taken 5 times \u{2192} fixed on Space."),
         Some(Hit::LearnAuto),
     );
     b.toggle(cy, c.learn_auto, hovered);
@@ -47,7 +39,7 @@ pub(super) fn words(b: &mut Builder, c: &Config, win: &Win, y: f32) -> f32 {
         LEFT + 8.0,
         y,
         WIDTH - 16.0,
-        t("Keeps those words and how often you took their fix on this computer only. Turning it off forgets them."),
+        t("Kept on this PC only. Off forgets them."),
         F::Caption,
         p.sub,
     );
@@ -57,7 +49,7 @@ pub(super) fn words(b: &mut Builder, c: &Config, win: &Win, y: f32) -> f32 {
         68.0,
         68.0,
         t("Learn my own words"),
-        t("A word you type on past 5 times is no longer offered."),
+        t("Typed past 5 times \u{2192} not offered again."),
         Some(Hit::LearnOwn),
     );
     b.toggle(cy, c.learn_own, hovered);
@@ -66,7 +58,7 @@ pub(super) fn words(b: &mut Builder, c: &Config, win: &Win, y: f32) -> f32 {
         LEFT + 8.0,
         y,
         WIDTH - 16.0,
-        t("Keeps only words PhitPup offered to fix, on this computer only; nothing else you type. Turning it off forgets them."),
+        t("Only words it offered to fix, on this PC only."),
         F::Caption,
         p.sub,
     );
