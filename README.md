@@ -5,6 +5,16 @@
 <p align="center">Fixes text typed in the wrong keyboard layout, Thai ⇄ English, on Windows.<br>
 แก้ข้อความที่พิมพ์ผิดภาษา ไทย ⇄ อังกฤษ บน Windows</p>
 
+<p align="center">
+<a href="https://apps.microsoft.com/detail/9pdr0bqr0ll2"><img src="https://img.shields.io/badge/Microsoft%20Store-get%20it-c2410c" alt="Microsoft Store"></a>
+<a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/intity01/phitpup?label=release&color=1c1917" alt="Latest release"></a>
+<a href="../../releases"><img src="https://img.shields.io/github/downloads/intity01/phitpup/total?label=downloads%20(GitHub)&color=1c1917" alt="Downloads from GitHub"></a>
+<a href="../../actions/workflows/ci.yml"><img src="https://github.com/intity01/phitpup/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-1c1917" alt="GPL-3.0"></a>
+</p>
+
+<p align="center"><img src="promo/topic/out/1-document.gif" width="480" alt="Typing l;ylfu by mistake, PhitPup turns it into สวัสดี"></p>
+
 ---
 
 Forgot to switch layouts and typed `l;ylfu`? PhitPup sees you meant **สวัสดี** and fixes it:
@@ -34,7 +44,8 @@ installer.
 
 ## Download
 
-Get `PhitPup-Setup.exe` from [Releases](../../releases/latest) (Windows 10/11, x64). It installs for
+The easiest way is the [Microsoft Store](https://apps.microsoft.com/detail/9pdr0bqr0ll2): no
+SmartScreen warning, and it updates itself. Or get `PhitPup-Setup.exe` from [Releases](../../releases/latest) (Windows 10/11, x64). It installs for
 your account only, with no admin rights, adds a Start menu entry and can be removed from Windows
 Settings. `phitpup.exe` from the same page is the program alone, which runs without installing.
 Check either against the published SHA-256. Windows SmartScreen may warn because the program is not
@@ -64,6 +75,12 @@ The installer is built with [Inno Setup](https://jrsoftware.org/isinfo.php) 6.5 
 | `installer` | The Inno Setup script for `PhitPup-Setup.exe`. |
 | `site/` | The website (GitHub Pages). |
 | `xtask` | Layout table generation, model training, icon export. `cargo xtask <task>` in these docs is `cargo run --release -p xtask -- <task>`. |
+
+## Help and feedback
+
+Found a word it fixes wrongly, or misses? [Open an issue](../../issues/new/choose); it takes a
+minute. Want to change the code? Read [CONTRIBUTING.md](CONTRIBUTING.md). Security problems go
+privately, see [SECURITY.md](SECURITY.md).
 
 ## Credits
 

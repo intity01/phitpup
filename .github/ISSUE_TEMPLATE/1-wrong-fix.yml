@@ -1,0 +1,38 @@
+name: Wrong or missed fix / แก้ผิด หรือไม่แก้
+description: A word PhitPup fixed wrongly, or should have fixed.
+labels: [words]
+body:
+  - type: markdown
+    attributes:
+      value: Never paste a password or anything private. ห้ามใส่รหัสผ่านหรือข้อมูลส่วนตัว
+  - type: input
+    id: typed
+    attributes:
+      label: What you typed / พิมพ์อะไร
+      placeholder: l;ylfu
+    validations:
+      required: true
+  - type: input
+    id: got
+    attributes:
+      label: What PhitPup did / ผิดปุ๊บทำอะไร
+      placeholder: nothing / changed it to ...
+    validations:
+      required: true
+  - type: input
+    id: want
+    attributes:
+      label: What you expected / อยากให้เป็นอะไร
+      placeholder: สวัสดี
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Fix mode / โหมด
+      options: [Suggest (bubble), Auto (Space), Hotkey (Shift+Backspace), Not sure]
+  - type: input
+    id: version
+    attributes:
+      label: Version and program / รุ่น และโปรแกรมที่พิมพ์
+      placeholder: 0.4.11, Word

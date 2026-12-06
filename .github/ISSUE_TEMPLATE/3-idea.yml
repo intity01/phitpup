@@ -1,0 +1,11 @@
+name: Idea / อยากให้มี
+description: Something PhitPup could do for you.
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help you / อยากให้ช่วยเรื่องอะไร
+      description: Tell the moment it would help, not only the feature.
+    validations:
+      required: true

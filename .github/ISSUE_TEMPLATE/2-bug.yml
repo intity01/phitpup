@@ -1,0 +1,29 @@
+name: Something broke / โปรแกรมมีปัญหา
+description: A crash, a freeze, or something that does not work.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened / เกิดอะไรขึ้น
+      description: Steps to make it happen again, if you know them. A screenshot helps.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PhitPup version / รุ่นของผิดปุ๊บ
+      description: Settings → About
+      placeholder: 0.4.11
+    validations:
+      required: true
+  - type: dropdown
+    id: from
+    attributes:
+      label: Installed from / ติดตั้งจาก
+      options: [Microsoft Store, PhitPup-Setup.exe, phitpup.exe alone]
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version and program / Windows รุ่นไหน และโปรแกรมไหน
+      placeholder: Windows 11 24H2, Chrome

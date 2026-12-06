@@ -93,6 +93,7 @@ Source: "..\crates\phitpup-core\src\en-words.LICENSE.txt"; DestDir: "{app}\licen
 Source: "..\crates\phitpup-core\src\model-en-wordlist.LICENSE.txt"; DestDir: "{app}\licenses"; DestName: "english-wordlist-Hunspell.txt"
 Source: "..\THIRD_PARTY.md"; DestDir: "{app}"
 Source: "..\TRADEMARKS.md"; DestDir: "{app}"
+Source: "..\NOTICE.md"; DestDir: "{app}"
 ; The fonts are inside the exe; their licence travels with them.
 Source: "..\assets\fonts\OFL-*.txt"; DestDir: "{app}\licenses"
 
