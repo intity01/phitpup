@@ -154,15 +154,17 @@ fn thai_for(en: &str) -> Option<&'static str> {
         "No bubble" => "ไม่มีป้าย",
         "Built in" => "มีให้แล้ว",
         "No other programs are open" => "ไม่มีโปรแกรมอื่นเปิดอยู่",
-        "Always off: password fields, password managers (KeePass, 1Password, Bitwarden and others), Windows sign-in prompts, remote desktop and virtual machines." => {
-            "ปิดเสมอ: ช่องรหัสผ่าน โปรแกรมจัดการรหัสผ่าน (KeePass, 1Password, Bitwarden และอื่น ๆ) หน้าต่างเข้าสู่ระบบของ Windows, Remote Desktop และเครื่องเสมือน"
+        "Always off" => "ปิดเสมอ",
+        "Passwords, password managers, Windows sign-in, Remote Desktop, virtual machines" => {
+            "ช่องรหัสผ่าน โปรแกรมรหัสผ่าน หน้าเข้าสู่ระบบ Windows, Remote Desktop, เครื่องเสมือน"
         }
-        "No bubble: terminals and code editors (Windows Terminal, PowerShell, VS Code, Cursor, Visual Studio, JetBrains IDEs and others)." => {
-            "ไม่มีป้าย: เทอร์มินัลและโปรแกรมเขียนโค้ด (Windows Terminal, PowerShell, VS Code, Cursor, Visual Studio, JetBrains และอื่น ๆ)"
+        "Terminals and code editors: VS Code, Cursor, PowerShell and others" => {
+            "เทอร์มินัลและโปรแกรมเขียนโค้ด: VS Code, Cursor, PowerShell และอื่น ๆ"
         }
 
         // Words
         "Learn from my corrections" => "เรียนรู้จากที่ฉันแก้",
+        "Advanced" => "ขั้นสูง",
         "Remembers what you undo, keep, or hide 3 times." => "จำคำที่คุณคืนกลับ เก็บไว้ หรือซ่อนครบ 3 ครั้ง",
         "A word to leave alone, e.g. gdp" => "คำที่ไม่ต้องแก้ เช่น gdp",
         "Add" => "เพิ่ม",

@@ -3,7 +3,7 @@ use windows_sys::Win32::Graphics::Gdi::DT_CENTER;
 
 use super::super::Hit;
 use super::super::render::{Builder, LINE};
-use super::super::theme::{F, G_ADD, G_CLOSE, LEFT, R, RIGHT, WIDTH};
+use super::super::theme::{F, G_ADD, G_CLOSE, G_CODE, G_LOCK, LEFT, R, RIGHT, WIDTH};
 use super::{editors, programs};
 use crate::i18n::t;
 
@@ -85,23 +85,36 @@ pub(super) fn programs_page(b: &mut Builder, c: &Config, y: f32) -> f32 {
 
     y += 20.0;
     y = b.section(y, t("Built in"));
-    y += b.para(
-        LEFT,
-        y,
-        WIDTH,
-        t("Always off: password fields, password managers (KeePass, 1Password, Bitwarden and others), Windows sign-in prompts, remote desktop and virtual machines."),
-        F::Caption,
-        p.sub,
-    );
-    y += 6.0;
-    y += b.para(
-        LEFT,
-        y,
-        WIDTH,
-        t("No bubble: terminals and code editors (Windows Terminal, PowerShell, VS Code, Cursor, Visual Studio, JetBrains IDEs and others)."),
-        F::Caption,
-        p.sub,
-    );
+    let built_in = [
+        (
+            G_LOCK,
+            t("Always off"),
+            t("Passwords, password managers, Windows sign-in, Remote Desktop, virtual machines"),
+        ),
+        (
+            G_CODE,
+            t("No bubble"),
+            t("Terminals and code editors: VS Code, Cursor, PowerShell and others"),
+        ),
+    ];
+    for (glyph, title, names) in built_in {
+        b.glyph(
+            R::new(LEFT + 4.0, y + 1.0, 20.0, 20.0),
+            glyph,
+            F::SmallGlyph,
+            p.text,
+        );
+        b.text(
+            R::new(LEFT + 32.0, y, WIDTH - 40.0, 20.0),
+            title,
+            F::Strong,
+            p.text,
+            LINE,
+        );
+        y += 22.0;
+        y += b.para(LEFT + 32.0, y, WIDTH - 40.0, names, F::Caption, p.sub);
+        y += 10.0;
+    }
     // The ones open now: some are used for chat too, where the bubble helps.
     let list = editors(c);
     if !list.is_empty() {

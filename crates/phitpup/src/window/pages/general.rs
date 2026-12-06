@@ -1,4 +1,5 @@
 use phitpup_core::config::{Config, Language, Mode};
+use windows_sys::Win32::Graphics::Gdi::DT_CENTER;
 
 use super::super::Hit;
 use super::super::render::{Builder, LINE};
@@ -81,7 +82,7 @@ pub(super) fn general(b: &mut Builder, c: &Config, y: f32) -> f32 {
         let cy = r.y + r.h / 2.0;
         let chosen = c.mode == *mode;
         let x = LEFT + 40.0;
-        let tw = WIDTH - 60.0;
+        let tw = WIDTH - 60.0 - 230.0;
         let ink = if chosen { p.accent } else { p.text };
         b.text(R::new(x, cy - 19.0, tw, 20.0), title, F::Strong, ink, LINE);
         if chosen {
@@ -96,6 +97,7 @@ pub(super) fn general(b: &mut Builder, c: &Config, y: f32) -> f32 {
             p.sub,
             LINE,
         );
+        mode_picture(b, c, *mode, cy);
     }
     y += h + 4.0;
 
@@ -183,4 +185,78 @@ pub(super) fn general(b: &mut Builder, c: &Config, y: f32) -> f32 {
         Hit::OpenFile,
     );
     y + 68.0
+}
+
+/// What each fix option looks like, drawn small on the right:
+/// a bubble under the slip, the slip crossed out and fixed, or the hotkey.
+fn mode_picture(b: &mut Builder, c: &Config, mode: Mode, cy: f32) {
+    let p = b.pal;
+    let slip = "l;ylfu";
+    let fixed = "\u{0E2A}\u{0E27}\u{0E31}\u{0E2A}\u{0E14}\u{0E35}";
+    let right = RIGHT - 12.0;
+    match mode {
+        Mode::Suggest => {
+            // The bubble as it really looks: the fix and the key that takes it.
+            let key = c.accept_key.label();
+            let fw = b.width(F::Word, fixed);
+            let kw = b.width(F::Key, &key) + 12.0;
+            let bubble = R::new(right - (fw + kw + 26.0), cy - 15.0, fw + kw + 26.0, 30.0);
+            let sw = b.width(F::Word, slip);
+            let sx = bubble.x - 12.0 - sw;
+            b.text(
+                R::new(sx, cy - 10.0, sw + 2.0, 20.0),
+                slip,
+                F::Word,
+                p.sub,
+                LINE,
+            );
+            b.fill(bubble, 6.0, p.key);
+            b.stroke(bubble, 6.0, p.key_border);
+            b.text(
+                R::new(bubble.x + 8.0, cy - 10.0, fw + 2.0, 20.0),
+                fixed,
+                F::Word,
+                p.accent,
+                LINE,
+            );
+            let k = R::new(bubble.x + fw + 18.0, cy - 10.0, kw, 20.0);
+            b.fill(k, 4.0, p.card_hover);
+            b.text(k, &key, F::Key, p.sub, LINE | DT_CENTER);
+        }
+        Mode::Auto => {
+            let fw = b.width(F::Word, fixed);
+            let fx = right - fw;
+            b.text(
+                R::new(fx, cy - 10.0, fw + 2.0, 20.0),
+                fixed,
+                F::Word,
+                p.text,
+                LINE,
+            );
+            let sw = b.width(F::Word, slip);
+            let sx = fx - 34.0 - sw;
+            b.text(
+                R::new(sx, cy - 10.0, sw + 2.0, 20.0),
+                slip,
+                F::Word,
+                p.sub,
+                LINE,
+            );
+            b.pen(
+                vec![(sx - 2.0, cy + 1.0), (sx + sw + 2.0, cy - 1.0)],
+                1.6,
+                p.accent,
+            );
+            b.text(
+                R::new(fx - 30.0, cy - 10.0, 24.0, 20.0),
+                "\u{2192}",
+                F::Word,
+                p.sub,
+                LINE | DT_CENTER,
+            );
+        }
+        Mode::Manual => {
+            b.keycaps(right, cy, &c.hotkey.caps(), true);
+        }
+    }
 }

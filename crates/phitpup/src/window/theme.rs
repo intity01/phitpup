@@ -39,6 +39,8 @@ pub(super) const G_EDIT: char = '\u{E70F}';
 pub(super) const G_LOCK: char = '\u{E72E}';
 pub(super) const G_CLOSE: char = '\u{E711}';
 pub(super) const G_ADD: char = '\u{E710}';
+/// A command prompt: terminals and code editors.
+pub(super) const G_CODE: char = '\u{E756}';
 
 pub(super) type Rgb = [f32; 3];
 

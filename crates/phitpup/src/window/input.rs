@@ -55,6 +55,9 @@ pub(super) fn click(hwnd: HWND, hit: Option<Hit>) {
         Hit::BubbleAbove => edit(|c| c.bubble_above = !c.bubble_above),
         Hit::ShowLanguage => edit(|c| c.show_language = !c.show_language),
         Hit::SwitchMidword => edit(|c| c.switch_midword = !c.switch_midword),
+        Hit::Advanced => {
+            with(|w| w.advanced = !w.advanced);
+        }
         Hit::DoubleShift => edit(|c| c.double_shift = !c.double_shift),
         Hit::Startup => settings::set_start_with_windows(!settings::starts_with_windows()),
         Hit::Fullscreen => edit(|c| c.off_in_fullscreen = !c.off_in_fullscreen),

@@ -36,6 +36,8 @@ fn test_win(page: Page, dpi: u32, dark: bool, scroll: f32) -> Win {
         capture: (page == Page::Shortcuts).then_some(Which::Accept),
         note: None,
         kb: (page == Page::General).then_some(Hit::Startup),
+        // PHITPUP_PREVIEW_ADVANCED=1 opens the fold on the Words page.
+        advanced: std::env::var("PHITPUP_PREVIEW_ADVANCED").is_ok(),
     }
 }
 

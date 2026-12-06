@@ -125,6 +125,8 @@ enum Hit {
     GraveSwitch,
     ShowLanguage,
     SwitchMidword,
+    /// Opens or folds the opt-in learning switches on the Words page.
+    Advanced,
 }
 
 struct Win {
@@ -151,6 +153,8 @@ struct Win {
     note: Option<String>,
     /// What the keyboard focus ring is on (Tab moves it).
     kb: Option<Hit>,
+    /// Whether the Words page shows its opt-in learning switches.
+    advanced: bool,
 }
 
 impl Win {
@@ -323,6 +327,7 @@ fn open_on(page: Page) {
                 capture: None,
                 note: None,
                 kb: None,
+                advanced: false,
             })
         });
         debug!("settings window opened");

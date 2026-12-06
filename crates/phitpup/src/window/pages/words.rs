@@ -24,45 +24,61 @@ pub(super) fn words(b: &mut Builder, c: &Config, win: &Win, y: f32) -> f32 {
     b.toggle(cy, c.learn, hovered);
     y += 72.0;
 
-    // Opt-in learning: each says what it keeps on this computer.
-    let (cy, hovered) = b.row(
-        y,
-        68.0,
-        68.0,
-        t("Fix on its own after 5 Tabs"),
-        t("Taken 5 times \u{2192} fixed on Space."),
-        Some(Hit::LearnAuto),
+    // Opt-in learning, folded under "Advanced": each says what it keeps
+    // on this computer.
+    let r = R::new(LEFT, y, WIDTH, 48.0);
+    let hovered = b.hit(r, Hit::Advanced);
+    b.card(r, hovered);
+    let arrow = if win.advanced { "\u{25BE}" } else { "\u{25B8}" };
+    b.text(
+        R::new(LEFT + 8.0, y + 14.0, WIDTH - 16.0, 20.0),
+        &format!("{arrow}  {}", t("Advanced")),
+        F::Strong,
+        p.text,
+        LINE,
     );
-    b.toggle(cy, c.learn_auto, hovered);
-    y += 70.0;
-    y += b.para(
-        LEFT + 8.0,
-        y,
-        WIDTH - 16.0,
-        t("Kept on this PC only. Off forgets them."),
-        F::Caption,
-        p.sub,
-    );
-    y += 8.0;
-    let (cy, hovered) = b.row(
-        y,
-        68.0,
-        68.0,
-        t("Learn my own words"),
-        t("Typed past 5 times \u{2192} not offered again."),
-        Some(Hit::LearnOwn),
-    );
-    b.toggle(cy, c.learn_own, hovered);
-    y += 70.0;
-    y += b.para(
-        LEFT + 8.0,
-        y,
-        WIDTH - 16.0,
-        t("Only words it offered to fix, on this PC only."),
-        F::Caption,
-        p.sub,
-    );
-    y += 20.0;
+    y += 52.0;
+    if win.advanced {
+        let (cy, hovered) = b.row(
+            y,
+            68.0,
+            68.0,
+            t("Fix on its own after 5 Tabs"),
+            t("Taken 5 times \u{2192} fixed on Space."),
+            Some(Hit::LearnAuto),
+        );
+        b.toggle(cy, c.learn_auto, hovered);
+        y += 70.0;
+        y += b.para(
+            LEFT + 8.0,
+            y,
+            WIDTH - 16.0,
+            t("Kept on this PC only. Off forgets them."),
+            F::Caption,
+            p.sub,
+        );
+        y += 8.0;
+        let (cy, hovered) = b.row(
+            y,
+            68.0,
+            68.0,
+            t("Learn my own words"),
+            t("Typed past 5 times \u{2192} not offered again."),
+            Some(Hit::LearnOwn),
+        );
+        b.toggle(cy, c.learn_own, hovered);
+        y += 70.0;
+        y += b.para(
+            LEFT + 8.0,
+            y,
+            WIDTH - 16.0,
+            t("Only words it offered to fix, on this PC only."),
+            F::Caption,
+            p.sub,
+        );
+        y += 20.0;
+    }
+    y += 12.0;
 
     let field = R::new(LEFT, y, WIDTH - 108.0, 36.0);
     let hovered = b.hit(field, Hit::Input);
