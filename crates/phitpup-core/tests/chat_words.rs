@@ -13,6 +13,8 @@ const THAI_CHAT: &str = "มั้ย ไหม ป่าว เปล่า ค
 const EN_WORDS: &str = "linux ubuntu debian nginx apache python javascript typescript golang rust kotlin swift java ruby php perl bash zsh powershell kubernetes docker podman terraform ansible jenkins gitlab bitbucket jira confluence slack zoom teams discord twitch reddit instagram facebook twitter whatsapp telegram shopee lazada grab foodpanda lineman agoda booking airbnb uber spotify youtube netflix tiktok canva figma notion trello asana miro chatgpt openai anthropic claude gemini copilot midjourney nvidia amd intel samsung xiaomi oppo vivo huawei realme lenovo asus acer dell msi logitech razer steam valorant roblox minecraft fortnite genshin pubg rov dota csgo emoji gif meme selfie vlog podcast webinar login logout signup username password email inbox spam bot chatbot api backend frontend devops fullstack dev prod repo commit merge rebase debug deploy localhost json yaml csv regex async await npm yarn pnpm webpack vite react vue angular svelte nextjs nuxt django flask laravel spring";
 const CAPS: &str = "iPhone iPad iOS macOS eBay iMac iCloud McDonald's YouTube TikTok LinkedIn PowerPoint JavaScript TypeScript GitHub PlayStation pH kWh mRNA dB mAh MHz GHz NASA COVID BTS BNK48 KBank SCB PTT AIS DTAC TRUE OK USB-C";
 const DOUBLES: &str = "that that|had had|bye bye|no no|so so|very very|ha ha|go go|is is|the the|เร็ว เร็ว|มาก มาก|ไป ไป|นะ นะ|ค่ะ ค่ะ|ดี ดี";
+const THAI_OFFICE: &str = "คอนเฟิร์ม รีเช็ก รีเช็ค สลิป สแกน พร้อมเพย์ มอนิ่ง ซัพพอร์ต เบรค รีวิว เดดไลน์ โปรเจกต์ โปรเจค มีตติ้ง มิตติ้ง ฟีดแบ็ก ฟีดแบค สไลด์ แคป แท็ก พิน แชต แชท ไฟล์ ลิงก์ ลิ้ง เมล อีเมล บรีฟ ดีล เทสต์ บั๊ก ดีเลย์ แคนเซิล รีฟันด์ ปักหมุด คิวอาร์ แอป แอพ คอนแทค เทมเพลต คอนเทนต์ ดราฟต์ ดราฟ แลค แล็ก โอนไว ออฟฟิศ ออนไลน์ ออฟไลน์ ดาต้า โฟลเดอร์ สเปรดชีต เบราว์เซอร์ พาสเวิร์ด ยูสเซอร์ โค้ด เซิร์ฟเวอร์ อัปเดต ดาวน์โหลด โน้ต ช็อต คอล ซูม ทีมส์ สแล็ก แชตบอต แพลตฟอร์ม สตาร์ทอัพ สแตนด์บาย เอาต์ซอร์ส เอไอ พรอมพ์";
+const EN_OFFICE_AI: &str = "kbank kplus krungsri promptpay truemoney thaipost kerry lalamove capcut excel powerpoint outlook onedrive sharepoint onenote gdrive gsheets gdocs gslides gmeet airtable clickup linear loom deepseek perplexity grok cursor windsurf vercel supabase prisma tailwind cloudflare omise lineoa grabfood shopeepay lotuss makro bigc watsons uniqlo ikea decathlon iconsiam excalidraw raycast alacritty wezterm neovim vscode jetbrains scb ttb bbl ais dtac trueid truemove indrive jnt dhl fedex thaismile nokair airasia tripadvisor wongnai robinhood gopay notebooklm elevenlabs pdpa dbd gsb uob spx nbtc nhso cvv ebitda";
 
 /// Words that auto mode wrongly fixes today. Every one is a bug; remove a
 /// word here once it is left alone.
@@ -50,11 +52,15 @@ fn cases() -> Vec<(&'static str, &'static str, Vec<&'static str>, usize)> {
     let doubles = DOUBLES.split('|').collect::<Vec<_>>();
     vec![
         ("Kedmanee", "Thai chat", words(THAI_CHAT), 0),
+        ("Kedmanee", "Thai office", words(THAI_OFFICE), 0),
         ("Kedmanee", "English tech", words(EN_WORDS), 1),
+        ("Kedmanee", "English office/AI", words(EN_OFFICE_AI), 9),
         ("Kedmanee", "capitals", words(CAPS), 2),
         ("Kedmanee", "doubles", doubles.clone(), 1),
         ("Pattachote", "Thai chat", words(THAI_CHAT), 1),
+        ("Pattachote", "Thai office", words(THAI_OFFICE), 3),
         ("Pattachote", "English tech", words(EN_WORDS), 8),
+        ("Pattachote", "English office/AI", words(EN_OFFICE_AI), 9),
         ("Pattachote", "capitals", words(CAPS), 2),
         ("Pattachote", "doubles", doubles, 1),
     ]
@@ -161,10 +167,24 @@ fn everyday_words_in_the_wrong_layout_are_fixed() {
         ),
         (
             "Kedmanee",
+            "Thai office",
+            words(THAI_OFFICE),
+            Direction::ToThai,
+            71,
+        ),
+        (
+            "Kedmanee",
             "English tech",
             words(EN_WORDS),
             Direction::ToEnglish,
             143,
+        ),
+        (
+            "Kedmanee",
+            "English office/AI",
+            words(EN_OFFICE_AI),
+            Direction::ToEnglish,
+            69,
         ),
         (
             "Kedmanee",
@@ -182,10 +202,24 @@ fn everyday_words_in_the_wrong_layout_are_fixed() {
         ),
         (
             "Pattachote",
+            "Thai office",
+            words(THAI_OFFICE),
+            Direction::ToThai,
+            70,
+        ),
+        (
+            "Pattachote",
             "English tech",
             words(EN_WORDS),
             Direction::ToEnglish,
             144,
+        ),
+        (
+            "Pattachote",
+            "English office/AI",
+            words(EN_OFFICE_AI),
+            Direction::ToEnglish,
+            58,
         ),
         (
             "Pattachote",

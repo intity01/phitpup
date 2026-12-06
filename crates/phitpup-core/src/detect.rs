@@ -70,17 +70,19 @@ impl Default for Thresholds {
 /// ลง), pc (แล), fb (ดิ), ok (นา) and kha (นี้).
 pub const ABBREVIATIONS: &[&str] = &[
     "afaik", "afk", "ai", "aka", "api", "apk", "asap", "bcc", "bff", "bkk", "brb", "bruh", "bts",
-    "btw", "ceo", "covid", "cpu", "css", "csv", "cto", "diy", "dm", "dns", "doc", "docx", "dvd",
-    "eta", "etc", "eu", "exe", "faq", "fps", "ftp", "fyi", "gg", "ghz", "gif", "git", "gps", "gpt",
-    "gpu", "haha", "hahaha", "hbu", "hdd", "hdmi", "hehe", "heic", "hr", "html", "http", "https",
-    "ide", "idk", "ig", "ikr", "imho", "imo", "ios", "iot", "irl", "jpeg", "jpg", "js", "json",
-    "khao", "khob", "khun", "khz", "kpi", "krab", "krap", "krub", "kwh", "lan", "lcd", "lgtm",
-    "llm", "lmao", "lol", "mah", "mba", "mcp", "mhz", "mkv", "mp3", "mp4", "mrt", "msi", "nas",
-    "nft", "ngl", "npm", "nvm", "okr", "oled", "otp", "pdf", "pfp", "phd", "php", "pls", "plz",
-    "png", "ppt", "pptx", "ps5", "qr", "ram", "rgb", "roi", "rom", "sdk", "seo", "smh", "sms",
-    "sql", "ssd", "ssh", "svg", "tba", "tbh", "thx", "tmr", "tmrw", "todo", "tsv", "tv", "txt",
-    "ty", "uae", "uri", "url", "usa", "usb", "ux", "vpn", "vs", "wan", "webp", "wifi", "wip",
-    "wtf", "www", "wyd", "xls", "xlsx", "xml", "yaml", "yeet", "yt", "zip", "zsh",
+    "btw", "ceo", "covid", "cpu", "css", "csv", "cto", "cvv", "dbd", "dhl", "diy", "dm", "dns",
+    "doc", "docx", "dvd", "ebitda", "esg", "eta", "etc", "eu", "exe", "faq", "fps", "ftp", "fyi",
+    "gg", "ghz", "gif", "git", "glhf", "gps", "gpt", "gpu", "gsb", "haha", "hahaha", "hbu", "hdd",
+    "hdmi", "hehe", "heic", "hr", "html", "http", "https", "ide", "idk", "ig", "ikr", "imho",
+    "imo", "ios", "iot", "irl", "jpeg", "jpg", "js", "json", "kbank", "khao", "khob", "khun",
+    "khz", "kpi", "krab", "krap", "krub", "kwh", "lan", "lcd", "lgtm", "llm", "lmao", "lol", "mah",
+    "mba", "mcp", "mhz", "mkv", "mp3", "mp4", "mrt", "msi", "nas", "nbtc", "nft", "ngl", "nhso",
+    "npc", "npm", "nsfw", "nvm", "okr", "oled", "omw", "otp", "pdf", "pdpa", "pfp", "phd", "php",
+    "pls", "plz", "png", "ppt", "pptx", "ps5", "ptt", "pttep", "qr", "ram", "rgb", "rlhf", "rmf",
+    "roi", "rom", "scgp", "sdk", "seo", "sft", "smh", "sms", "spx", "sql", "ssd", "ssh", "svg",
+    "tba", "tbh", "thx", "tmr", "tmrw", "todo", "tsv", "tv", "txt", "ty", "uae", "uob", "uri",
+    "url", "usa", "usb", "ux", "vdo", "vlm", "vpn", "vs", "wan", "webp", "wifi", "wip", "wtf",
+    "www", "wyd", "xls", "xlsx", "xml", "yaml", "yeet", "yt", "zip", "zsh",
 ];
 
 /// Whether `word` is one of the [`ABBREVIATIONS`] or its plural, in
@@ -491,5 +493,62 @@ impl Detector {
             vetoed: !allowed,
             flip: allowed && (english_letter || (n >= min_chars && margin > 0.0)),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn abbreviations_are_sorted_and_lowercase() {
+        for &w in ABBREVIATIONS {
+            assert!(
+                !w.is_empty()
+                    && w.bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()),
+                "abbreviation {w:?} must be non-empty ASCII lowercase/digits"
+            );
+        }
+        for pair in ABBREVIATIONS.windows(2) {
+            assert!(
+                pair[0] < pair[1],
+                "ABBREVIATIONS out of order or duplicated: {:?} >= {:?}",
+                pair[0],
+                pair[1]
+            );
+        }
+    }
+
+    #[test]
+    fn new_abbreviations_do_not_collide_with_thai_lexicon() {
+        let lex: HashSet<&str> = Model::embedded()
+            .lang(Lang::Thai)
+            .lexicon()
+            .map(|(w, _)| w)
+            .collect();
+        let kd = Converter::new(&Layout::us_qwerty(), &Layout::kedmanee());
+        let pd = Converter::new(&Layout::us_qwerty(), &Layout::pattachote());
+        // Check every entry added in TC-AUTO-ENTER-051 and known Thai-word exclusions.
+        for w in [
+            "cvv", "dbd", "dhl", "ebitda", "esg", "glhf", "gsb", "kbank", "nbtc", "nhso", "npc",
+            "nsfw", "omw", "pdpa", "ptt", "pttep", "rlhf", "rmf", "scgp", "sft", "spx", "uob",
+            "vdo", "vlm",
+        ] {
+            assert!(ABBREVIATIONS.binary_search(&w).is_ok(), "missing {w}");
+            let k_th = kd.convert(w);
+            let p_th = pd.convert(w);
+            assert!(
+                !lex.contains(k_th.as_str()) && !lex.contains(p_th.as_str()),
+                "{w} collides with Thai lexicon: kd={k_th} pd={p_th}"
+            );
+        }
+        for forbidden in ["cd", "fb", "gm", "kha", "ok", "pc", "pr", "rd", "wfh"] {
+            assert!(
+                ABBREVIATIONS.binary_search(&forbidden).is_err(),
+                "{forbidden} spells a common Thai word and must stay out of ABBREVIATIONS"
+            );
+        }
     }
 }
