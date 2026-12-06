@@ -43,8 +43,8 @@ use windows_sys::Win32::System::Threading::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyboardLayout, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
     LoadKeyboardLayoutW, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, SendInput, VK_BACK,
-    VK_CONTROL, VK_DELETE, VK_END, VK_ESCAPE, VK_F24, VK_LEFT, VK_SHIFT, VK_SPACE, VK_TAB,
-    VkKeyScanExW,
+    VK_CONTROL, VK_DELETE, VK_END, VK_ESCAPE, VK_F24, VK_LEFT, VK_RETURN, VK_SHIFT, VK_SPACE,
+    VK_TAB, VkKeyScanExW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowW, GetForegroundWindow, GetSystemMetrics, GetWindowRect, GetWindowTextW,
@@ -60,6 +60,7 @@ const SETTINGS_CLASS: &str = "PhitPupSettings";
 const CF_UNICODETEXT: u32 = 13;
 /// The settings the test copy starts with.
 const CONFIG: &str = "mode = \"suggest\"\nlearn = true\nlearn_auto = true\n";
+const CONFIG_AUTO: &str = "mode = \"auto\"\nlearn = true\nswitch_midword = false\n";
 const EDGE: &str = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
 const PAGE_TITLE: &str = "PhitPup e2e";
 /// A text box that has the focus when the page opens.
@@ -77,6 +78,7 @@ const HELLO: &str = "\u{0E2A}\u{0E27}\u{0E31}\u{0E2A}\u{0E14}\u{0E35}";
 /// Where the keys go.
 enum Target {
     Notepad,
+    Auto,
     Edge,
     /// An Edge page with no text box.
     NoField,
@@ -99,11 +101,12 @@ pub fn run(root: &Path, args: &[String]) {
     let args = rest;
     let target = match args.as_slice() {
         [] | ["notepad"] => Target::Notepad,
+        ["auto"] => Target::Auto,
         ["edge"] => Target::Edge,
         ["nofield"] => Target::NoField,
         ["window", title] => Target::Window(title.to_string()),
         _ => fail_early(
-            "usage: cargo xtask e2e [notepad | edge | nofield | window \"<title>\"] [--quiet] [--exe <phitpup.exe>]",
+            "usage: cargo xtask e2e [notepad | auto | edge | nofield | window \"<title>\"] [--quiet] [--exe <phitpup.exe>]",
         ),
     };
     // SAFETY: plain process setting, so screenshots are full size.
@@ -120,8 +123,12 @@ pub fn run(root: &Path, args: &[String]) {
     let home = dir.join("home");
     let _ = std::fs::remove_dir_all(&home);
     let file = dir.join("e2e.txt");
+    let cfg = match target {
+        Target::Auto => CONFIG_AUTO,
+        _ => CONFIG,
+    };
     let ready = std::fs::create_dir_all(&home)
-        .and_then(|()| std::fs::write(home.join("config.toml"), CONFIG))
+        .and_then(|()| std::fs::write(home.join("config.toml"), cfg))
         .and_then(|()| std::fs::write(&file, ""));
     if let Err(e) = ready {
         fail_early(&format!("could not set up target-e2e: {e}"));
@@ -242,7 +249,7 @@ impl Run {
         // that is already open and stay running, or keep running itself;
         // Edge too.
         let title = match &self.target {
-            Target::Notepad => {
+            Target::Notepad | Target::Auto => {
                 let child = Command::new("notepad.exe")
                     .arg(file)
                     .stdin(Stdio::null())
@@ -300,6 +307,9 @@ impl Run {
 
     /// Runs the cases that fit the target; the number that failed.
     fn cases(&mut self) -> i32 {
+        if matches!(self.target, Target::Auto) {
+            return self.auto_cases();
+        }
         if matches!(self.target, Target::NoField) {
             return self.nofield();
         }
@@ -475,6 +485,91 @@ impl Run {
         failed
     }
 
+    /// Auto mode checks on Notepad: plain Enter, Shift+Enter, newline boundary, and undo.
+    fn auto_cases(&mut self) -> i32 {
+        let cases: [(&str, Case); 4] = [
+            (
+                "Plain Enter in auto mode fixes the word and adds a line break",
+                |r| {
+                    r.fresh()?;
+                    type_text(SLIP);
+                    r.accept_key(VK_RETURN, "fixed automatically")?;
+                    r.expect(&format!("{HELLO}\n"))
+                },
+            ),
+            ("Shift+Enter in auto mode leaves the word untouched", |r| {
+                r.fresh()?;
+                let from = log_len(&r.log);
+                type_text(SLIP);
+                pause(300);
+                tap(VK_RETURN, &[VK_SHIFT]);
+                pause(500);
+                if log_since(&r.log, from).contains("fixed automatically") {
+                    return Err("Shift+Enter triggered an automatic fix".into());
+                }
+                let got = r.text()?;
+                if got == SLIP || got == format!("{SLIP}\n") {
+                    Ok(())
+                } else {
+                    Err(format!("expected {SLIP:?} (or with newline), got {got:?}"))
+                }
+            }),
+            (
+                "Shift+Backspace on the next line never crosses Enter",
+                |r| {
+                    r.fresh()?;
+                    type_text(SLIP);
+                    r.accept_key(VK_RETURN, "fixed automatically")?;
+                    let hwnd = r.window.ok_or("the window is not open")?;
+                    english(hwnd)?;
+                    pause(200);
+                    type_text("ok");
+                    pause(300);
+                    r.accept_key_with(VK_BACK, &[VK_SHIFT], "hotkey: erase")?;
+                    r.accept_key_with(VK_BACK, &[VK_SHIFT], "hotkey: erase")?;
+                    r.expect(&format!("{HELLO}\nok"))
+                },
+            ),
+            (
+                "Shift+Backspace right after an auto Enter fix undoes it",
+                |r| {
+                    r.fresh()?;
+                    type_text(SLIP);
+                    r.accept_key(VK_RETURN, "fixed automatically")?;
+                    r.accept_key_with(VK_BACK, &[VK_SHIFT], "hotkey: erase")?;
+                    r.expect(&format!("{SLIP}\n"))
+                },
+            ),
+        ];
+        let mut failed = 0;
+        for (i, (name, case)) in cases.iter().enumerate() {
+            if self.stopped {
+                failed += 1;
+                println!("  skip  {name}");
+                continue;
+            }
+            match case(self) {
+                Ok(()) => println!("  ok    {name}"),
+                Err(why) => {
+                    failed += 1;
+                    let shot = self.dir.join(format!("fail-auto-{}.bmp", i + 1));
+                    screenshot(&shot);
+                    println!(
+                        "  FAIL  {name}: {why}\n        screenshot {}",
+                        shot.display()
+                    );
+                }
+            }
+        }
+        println!(
+            "{} of {} passed; PhitPup's log: {}",
+            cases.len() as i32 - failed,
+            cases.len(),
+            self.log.display()
+        );
+        failed
+    }
+
     /// A page with no text box, as in a game: keys that would be a slip in a
     /// text box show no bubble, and Tab reaches the page.
     fn nofield(&mut self) -> i32 {
@@ -583,7 +678,9 @@ impl Run {
             .next()
             .map(|c| c.to_uppercase().chain(chars).collect())
             .unwrap_or_default();
-        if got == want || !matches!(self.target, Target::Notepad) && got == capitalised {
+        if got == want
+            || !matches!(self.target, Target::Notepad | Target::Auto) && got == capitalised
+        {
             Ok(())
         } else {
             Err(format!("expected {want:?}, got {got:?}"))
@@ -678,7 +775,7 @@ impl Run {
             if front(hwnd).is_ok() {
                 tap(b'A' as u16, &[VK_CONTROL]);
                 tap(VK_DELETE, &[]);
-                if matches!(self.target, Target::Notepad) {
+                if matches!(self.target, Target::Notepad | Target::Auto) {
                     tap(b'S' as u16, &[VK_CONTROL]);
                     pause(300);
                 }
