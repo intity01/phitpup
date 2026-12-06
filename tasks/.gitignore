@@ -14,5 +14,6 @@ TC-ROBLOX*
 TC-RELEASE*
 TC-BUBBLE-FIELD*
 TC-CLEANUP-*
+TC-AUTO-ENTER*
 learnings/
 check_release.py
