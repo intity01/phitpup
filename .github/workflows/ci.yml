@@ -13,7 +13,7 @@ jobs:
   test:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup toolchain install  # the version in rust-toolchain.toml
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo fmt --all --check
