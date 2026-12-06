@@ -346,7 +346,7 @@ impl Fixer {
         Some(s.edit.clone())
     }
 
-    /// Auto mode: `sep` (a space) was just typed after a word. If the
+    /// Auto mode: `sep` (a space or line break) was just typed after a word. If the
     /// detector is sure at [`Thresholds::AUTO`] that the word was typed in
     /// the wrong layout, and `skip` does not exempt it, returns the edit that
     /// replaces the word and types `sep` after it; the caller then must not
@@ -584,15 +584,17 @@ fn last_word(chars: &[char]) -> Option<usize> {
     })
 }
 
-/// Start of the `n`-th word from the end. Whitespace after the last word
-/// belongs to it, so "l;ylfu " fixes to "สวัสดี ".
+/// Start of the `n`-th word from the end on the current line. Spaces
+/// after the last word belong to it, so "l;ylfu " fixes to "สวัสดี ",
+/// while a line break ends the line so the hotkey never reaches across
+/// Enter into an earlier line or a sent chat message.
 fn word_start(chars: &[char], n: usize) -> Option<usize> {
     let mut i = chars.len();
     for _ in 0..n {
-        while i > 0 && chars[i - 1].is_whitespace() {
+        while i > 0 && chars[i - 1].is_whitespace() && chars[i - 1] != '\n' {
             i -= 1;
         }
-        if i == 0 {
+        if i == 0 || chars[i - 1] == '\n' {
             return None;
         }
         while i > 0 && !chars[i - 1].is_whitespace() {
@@ -1196,5 +1198,70 @@ mod tests {
         let mut f = Fixer::new();
         f.typed(&"a".repeat(MAX_CHARS + 50));
         assert_eq!(f.text().len(), MAX_CHARS);
+    }
+
+    #[test]
+    fn auto_on_enter_fixes_and_can_be_undone() {
+        let d = det();
+        let mut f = Fixer::new();
+        f.typed("l;ylfu");
+        let e = f.auto(&d, "\n", |_| false, &[]).unwrap();
+        assert_eq!(
+            e,
+            Edit {
+                delete: 6,
+                insert: "สวัสดี\n".into(),
+                switch_to: Lang::Thai,
+            }
+        );
+        assert_eq!(f.text(), "สวัสดี\n");
+
+        let undo = f.hotkey(&d).unwrap();
+        assert_eq!(
+            undo,
+            Edit {
+                delete: 7,
+                insert: "l;ylfu\n".into(),
+                switch_to: Lang::English,
+            }
+        );
+        assert_eq!(f.take_rejected().as_deref(), Some("l;ylfu"));
+        assert_eq!(f.hotkey(&d), None);
+    }
+
+    #[test]
+    fn auto_on_enter_respects_skip() {
+        let d = det();
+        let mut f = Fixer::new();
+        f.typed("l;ylfu");
+        assert_eq!(f.auto(&d, "\n", |w| w == "l;ylfu", &[]), None);
+        assert_eq!(f.text(), "l;ylfu\n");
+    }
+
+    #[test]
+    fn hotkey_never_crosses_newline_after_auto_enter() {
+        let d = det();
+        let mut f = Fixer::new();
+        f.typed("l;ylfu");
+        assert!(f.auto(&d, "\n", |_| false, &[]).is_some());
+        f.typed("ok");
+
+        let e1 = f.hotkey(&d).unwrap();
+        assert_eq!(e1.insert, "นา");
+        // Second press must undo back to "ok" rather than crossing '\n' into "สวัสดี".
+        let e2 = f.hotkey(&d).unwrap();
+        assert_eq!(e2.insert, "ok");
+        assert_eq!(f.text(), "สวัสดี\nok");
+    }
+
+    #[test]
+    fn word_start_stops_at_newline() {
+        let nl: Vec<char> = "hello\nworld".chars().collect();
+        assert_eq!(word_start(&nl, 1), Some(6));
+        assert_eq!(word_start(&nl, 2), None);
+
+        let sp: Vec<char> = "hello world ".chars().collect();
+        assert_eq!(word_start(&sp, 1), Some(6));
+        assert_eq!(word_start(&sp, 2), Some(0));
     }
 }

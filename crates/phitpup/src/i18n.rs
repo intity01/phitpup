@@ -109,7 +109,7 @@ fn thai_for(en: &str) -> Option<&'static str> {
         "A bubble shows the fix. {key} accepts it, Esc hides it." => {
             "ป้ายเล็ก ๆ บอกคำที่ถูก กด {key} เพื่อใช้ หรือ Esc เพื่อซ่อน"
         }
-        "Fix automatically when I press Space" => "แก้ให้เองเมื่อกด Space",
+        "Fix automatically on Space or Enter" => "แก้ให้เองเมื่อกด Space หรือ Enter",
         "Only words it is very sure about. A note shows each fix; {key} right after undoes it." => {
             "เฉพาะคำที่มั่นใจมาก มีป้ายบอกทุกครั้งที่แก้ กด {key} ทันทีเพื่อคืนคำเดิม"
         }

@@ -69,7 +69,7 @@ pub(super) fn general(b: &mut Builder, c: &Config, y: f32) -> f32 {
         ),
         (
             Mode::Auto,
-            t("Fix automatically when I press Space").to_string(),
+            t("Fix automatically on Space or Enter").to_string(),
             t("Only words it is very sure about. A note shows each fix; {key} right after undoes it.")
                 .replace("{key}", &c.hotkey.label()),
         ),

@@ -366,7 +366,7 @@ fn key_down(k: &KBDLLHOOKSTRUCT) -> bool {
         });
     let auto = app.mode() == Mode::Auto && field;
 
-    if vk == VK_SPACE && plain && !quiet && (auto || learned_fix) {
+    if let Some(sep) = auto_trigger(vk, plain, shift, quiet, auto, learned_fix) {
         let edit = {
             let config = app.config.lock().unwrap().clone();
             let mut learned = config.learned_words.clone();
@@ -381,15 +381,16 @@ fn key_down(k: &KBDLLHOOKSTRUCT) -> bool {
             let mut fixer = app.fixer.lock().unwrap();
             (fixer.spelling, fixer.typos, fixer.slips) =
                 (config.spelling, config.typos, config.slips);
-            fixer.auto(&app.detector, " ", skip, &learned)
+            fixer.auto(&app.detector, sep, skip, &learned)
         };
         set_suggestion(app, None);
         DISMISSED.store(false, Ordering::Relaxed);
         if let Some(edit) = edit {
+            let key = if vk == VK_RETURN { "Enter" } else { "Space" };
             if learned_fix && !auto {
-                debug!("Space: a word whose fix is always taken is fixed on its own");
+                debug!("{key}: a word whose fix is always taken is fixed on its own");
             } else {
-                debug!("Space: the word is fixed automatically");
+                debug!("{key}: the word is fixed automatically");
             }
             // Either way, say so with a small "Fixed · TH" by the caret
             // (wParam 1), so nothing changes behind the person's back.
@@ -399,7 +400,10 @@ fn key_down(k: &KBDLLHOOKSTRUCT) -> bool {
             return true;
         }
         typed_past(app, offered.as_ref());
-        return false; // the fixer already recorded the space
+        if vk == VK_RETURN {
+            reset("Enter");
+        }
+        return false; // Space was recorded by the fixer; Enter reset it
     }
     typed_past(app, offered.as_ref());
 
@@ -459,6 +463,29 @@ fn key_down(k: &KBDLLHOOKSTRUCT) -> bool {
 /// suggestion and the person can see it.
 fn takes_key(suggestion: bool, on_screen: bool) -> bool {
     suggestion && on_screen
+}
+
+/// Separator that triggers automatic fixing on key press, if any.
+/// Space fixes in Auto mode or for a learned auto-word; plain Enter
+/// (never Shift+Enter) fixes in Auto mode only.
+fn auto_trigger(
+    vk: u16,
+    plain: bool,
+    shift: bool,
+    quiet: bool,
+    auto: bool,
+    learned_fix: bool,
+) -> Option<&'static str> {
+    if !plain || quiet {
+        return None;
+    }
+    if vk == VK_SPACE && (auto || learned_fix) {
+        Some(" ")
+    } else if vk == VK_RETURN && !shift && auto {
+        Some("\n")
+    } else {
+        None
+    }
 }
 
 /// Auto mode: `text` was just typed. If the word with it is surely in the
@@ -597,5 +624,45 @@ mod tests {
         // Fading out after the word ended.
         assert!(!takes_key(false, true));
         assert!(!takes_key(false, false));
+    }
+
+    #[test]
+    fn auto_trigger_matrix() {
+        assert_eq!(
+            auto_trigger(VK_SPACE, true, false, false, true, false),
+            Some(" ")
+        );
+        assert_eq!(
+            auto_trigger(VK_SPACE, true, true, false, true, false),
+            Some(" ")
+        );
+        assert_eq!(
+            auto_trigger(VK_SPACE, true, false, false, false, true),
+            Some(" ")
+        );
+        assert_eq!(
+            auto_trigger(VK_RETURN, true, false, false, true, false),
+            Some("\n")
+        );
+        assert_eq!(
+            auto_trigger(VK_RETURN, true, true, false, true, false),
+            None
+        );
+        assert_eq!(
+            auto_trigger(VK_RETURN, false, false, false, true, false),
+            None
+        );
+        assert_eq!(
+            auto_trigger(VK_RETURN, true, false, false, false, true),
+            None
+        );
+        assert_eq!(
+            auto_trigger(VK_RETURN, true, false, true, true, false),
+            None
+        );
+        assert_eq!(
+            auto_trigger(b'A' as u16, true, false, false, true, true),
+            None
+        );
     }
 }
