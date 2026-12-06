@@ -59,7 +59,7 @@ jobs:
           if (-not $env:PHITPUP_STORE_NAME) { "No Store identity set yet; skipping."; exit 0 }
           cargo run --quiet --release --package xtask -- msix --exe dist/phitpup.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ vars.PHITPUP_STORE_NAME != '' }}
         with:
           name: PhitPup-msix
