@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>PhitPup chat scene</title>
+<style>
+@font-face { font-family: Plex; src: url(../../assets/fonts/IBMPlexSansThai-Medium.ttf); }
+@font-face { font-family: Pen; src: url(../../assets/fonts/Mali-SemiBold.ttf); }
+@font-face { font-family: Serif; src: url(../../assets/fonts/NotoSerifThai-Bold.ttf); }
+* { box-sizing:border-box; margin:0; }
+html,body { width:1080px; height:1080px; overflow:hidden; }
+body { position:relative; font-family:Plex, sans-serif; background:radial-gradient(120% 90% at 30% 10%, #2B2622 0%, #171411 70%); color:#F4EEE6; }
+.phone { position:absolute; left:110px; top:80px; width:860px; height:770px; border-radius:22px; background:#FBF8F4;
+  box-shadow:0 0 0 2px #3A332D, 0 60px 120px -40px #000; overflow:hidden; }
+.titlebar { position:absolute; left:0; right:0; top:0; height:58px; display:flex; justify-content:flex-end; align-items:center; gap:44px; padding-right:30px; background:#fff; }
+.titlebar i { display:block; width:18px; height:18px; }
+.screen { position:absolute; left:0; right:0; bottom:0; top:58px; background:#F3EEE7; overflow:hidden; }
+.top { height:110px; background:#fff; display:flex; align-items:center; gap:20px; padding:0 36px; border-bottom:2px solid #ECE4D9; border-top:2px solid #F0E9DF; }
+.av { width:64px; height:64px; border-radius:50%; background:#F2C9A8; display:grid; place-items:center; font-size:38px; }
+.bar { height:16px; width:150px; border-radius:8px; background:#E4DBCF; }
+.bubble { position:absolute; padding:22px 32px; border-radius:36px; font-size:64px; line-height:1.1; white-space:pre; }
+.in { left:32px; background:#fff; border-bottom-left-radius:10px; }
+.out { right:32px; background:#D93A12; color:#fff; border-bottom-right-radius:10px; }
+.input { position:absolute; left:24px; right:24px; bottom:30px; height:118px; border-radius:59px; background:#fff; box-shadow:0 2px 0 #E2D8CA;
+  padding:0 34px; display:flex; align-items:center; font-size:66px; color:#1E1B18; white-space:pre; }
+.caret { display:inline-block; width:4px; height:64px; background:#1E1B18; margin-left:3px; }
+.pen { position:absolute; font-family:Pen; font-size:84px; color:#D93A12; white-space:pre; transform:rotate(-4deg); }
+.tabkey { position:absolute; left:800px; top:892px; width:170px; height:112px; border-radius:22px; background:#2A2521; border:2px solid #4A423B;
+  box-shadow:0 8px 0 #0C0A09; display:grid; place-items:center; }
+svg.ink { position:absolute; left:0; top:0; width:1080px; height:1080px; pointer-events:none; overflow:visible; }
+.brand { position:absolute; left:40px; bottom:40px; display:flex; align-items:center; gap:16px; font-family:Serif; font-size:34px; color:#F4EEE6; }
+.brand img { width:58px; height:58px; }
+</style>
+</head>
+<body>
+<div class="phone"><div class="titlebar">
+  <i><svg width="18" height="18"><path d="M1 9h16" stroke="#555" stroke-width="2"/></svg></i>
+  <i><svg width="18" height="18"><rect x="2" y="2" width="14" height="14" fill="none" stroke="#555" stroke-width="2"/></svg></i>
+  <i><svg width="18" height="18"><path d="M2 2l14 14M16 2L2 16" stroke="#555" stroke-width="2"/></svg></i></div><div class="screen">
+  <div class="top"><div class="av">🙂</div><div class="bar"></div></div>
+  <div class="bubble in" id="b1" style="top:150px">👋</div>
+  <div class="bubble out" id="b2" style="top:290px">hello</div>
+  <div class="bubble in" id="b3" style="top:430px">😄</div>
+  <div class="input" id="input"></div>
+</div></div>
+<div class="pen" id="pen">hello</div>
+<div class="tabkey" id="tab"><svg width="80" height="50" viewBox="0 0 80 50"><path d="M6 25H66M48 8l18 17-18 17M72 6v38" fill="none" stroke="#F4EEE6" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+<svg class="ink"><path id="strike" fill="none" stroke="#D93A12" stroke-opacity=".85" stroke-width="7" stroke-linecap="round"/></svg>
+<div class="brand"><img src="../../site/logo.svg" alt=""><span>ผิดปุ๊บ</span></div>
+<script>
+const TEXT = "้ำสสน";
+const CHARS = ["้","ำ","ส","ส","น"];
+const T = { in1:.2, typeStart:.8, perChar:.26, strike:2.6, pen:3.0, tab:3.8, send:4.1, in3:4.8, end:6.4 };
+const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+const ease=x=>{x=clamp(x);return x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2;};
+const prog=(t,a,d)=>ease((t-a)/d);
+function draw(p,v){const L=p.getTotalLength();p.style.strokeDasharray=L;p.style.strokeDashoffset=L*(1-v);p.style.opacity=v>0?1:0;}
+function pop(el,v){el.style.opacity=v;el.style.transform=`translateY(${(1-v)*30}px) scale(${.9+.1*v})`;}
+function render(t){
+  const input=document.getElementById('input'), pen=document.getElementById('pen');
+  pop(document.getElementById('b1'), prog(t,T.in1,.3));
+  const n=clamp(Math.floor((t-T.typeStart)/T.perChar)+1,0,CHARS.length);
+  const sent=prog(t,T.send,.35);
+  const shown = t<T.typeStart?'':CHARS.slice(0,n).join('');
+  input.innerHTML = sent>0 ? '<span class="caret"></span>' : shown + (t<T.strike?'<span class="caret"></span>':'');
+  pop(document.getElementById('b2'), sent);
+  pop(document.getElementById('b3'), prog(t,T.in3,.3));
+  // strike over the typed word in the input
+  const r=input.getBoundingClientRect(); const s=document.createElement('span'); s.textContent=TEXT; s.style.cssText='position:absolute;visibility:hidden;font-size:66px;white-space:pre'; input.appendChild(s);
+  const w=s.getBoundingClientRect().width; s.remove();
+  const x0=r.left+30, x1=r.left+34+w+12, y=r.top+r.height/2+4;
+  document.getElementById('strike').setAttribute('d',`M${x0} ${y+5} C ${x0+60} ${y-6}, ${x1-60} ${y+10}, ${x1} ${y-4}`);
+  draw(document.getElementById('strike'), prog(t,T.strike,.4)*(1-sent));
+  pen.style.left=(r.left+40)+'px'; pen.style.top=(r.top-110)+'px';
+  const pp=prog(t,T.pen,.5); pen.style.clipPath=`inset(-30px ${100-pp*100}% -30px -10px)`; pen.style.opacity=1-sent;
+  const tab=document.getElementById('tab'); const down=t>=T.tab&&t<T.tab+.3;
+  tab.style.transform=down?'translateY(7px)':''; tab.style.boxShadow=down?'0 1px 0 #0C0A09':''; tab.style.borderColor=down?'#D93A12':'';
+  tab.style.opacity=prog(t,T.strike,.3);
+  const fade=1-prog(t,T.end-.4,.4); document.querySelector('.phone').style.opacity=fade; tab.style.opacity*=fade;
+}
+const t=parseFloat((location.hash||'#0').slice(1))||0;
+document.fonts.ready.then(()=>render(t));
+</script>
+</body>
+</html>

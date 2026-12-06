@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>PhitPup search scene</title>
+<style>
+@font-face { font-family: Plex; src: url(../../assets/fonts/IBMPlexSansThai-Medium.ttf); }
+@font-face { font-family: Pen; src: url(../../assets/fonts/Mali-SemiBold.ttf); }
+@font-face { font-family: Serif; src: url(../../assets/fonts/NotoSerifThai-Bold.ttf); }
+* { box-sizing:border-box; margin:0; }
+html,body { width:1080px; height:1080px; overflow:hidden; }
+body { position:relative; font-family:Plex, sans-serif; color:#1E1B18; background:#FFE3D3; }
+.blob { position:absolute; border-radius:50%; }
+.search { position:absolute; left:110px; top:430px; width:860px; height:150px; border-radius:75px; background:#fff;
+  box-shadow:0 30px 60px -30px rgba(120,40,10,.45); display:flex; align-items:center; padding:0 48px; gap:34px; }
+.text { font-size:84px; white-space:pre; position:relative; }
+.caret { display:inline-block; width:5px; height:80px; background:#1E1B18; margin-left:3px; vertical-align:-12px; }
+.pen { position:absolute; font-family:Pen; font-size:92px; color:#D93A12; white-space:pre; transform:rotate(-3deg); }
+.key { position:absolute; width:180px; height:150px; border-radius:26px; background:#fff; border:2px solid #F1CDB8; box-shadow:0 10px 0 #E9B79C; display:grid; place-items:center; }
+.led { position:absolute; left:20px; top:20px; width:22px; height:22px; border-radius:50%; background:#E9DCD2; }
+svg.ink { position:absolute; left:0; top:0; width:1080px; height:1080px; pointer-events:none; overflow:visible; }
+.brand { position:absolute; left:110px; bottom:84px; display:flex; align-items:center; gap:18px; font-family:Serif; font-size:38px; }
+.brand img { width:64px; height:64px; }
+.results { position:absolute; left:150px; top:620px; width:780px; }
+.row { height:26px; border-radius:13px; background:#fff; opacity:.75; margin-bottom:26px; }
+</style>
+</head>
+<body>
+<div class="search">
+  <svg width="64" height="64" viewBox="0 0 64 64"><circle cx="27" cy="27" r="18" fill="none" stroke="#1E1B18" stroke-width="7"/><path d="M41 41l15 15" stroke="#1E1B18" stroke-width="8" stroke-linecap="round"/></svg>
+  <div class="text" id="text"></div>
+</div>
+<div class="results" id="results"><div class="row" style="width:92%"></div><div class="row" style="width:70%"></div><div class="row" style="width:82%"></div></div>
+<div class="pen" id="pen">Hello</div>
+<div class="key" id="caps" style="left:110px; top:130px"><div class="led" id="led"></div>
+  <svg width="110" height="90" viewBox="0 0 110 90"><text x="6" y="72" font-family="Plex" font-size="78" fill="#1E1B18">A</text><rect x="66" y="40" width="36" height="30" rx="6" fill="#1E1B18"/><path d="M73 40v-9a11 11 0 0 1 22 0v9" fill="none" stroke="#1E1B18" stroke-width="6"/></svg></div>
+<div class="key" id="tab" style="left:790px; top:130px">
+  <svg width="80" height="50" viewBox="0 0 80 50"><path d="M6 25H66M48 8l18 17-18 17M72 6v38" fill="none" stroke="#1E1B18" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+<svg class="ink"><path id="strike" fill="none" stroke="#D93A12" stroke-opacity=".85" stroke-width="7" stroke-linecap="round"/>
+  <path id="tick" fill="none" stroke="#D93A12" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<div class="brand"><img src="../../site/logo.svg" alt=""><span>ผิดปุ๊บ</span></div>
+<script>
+const TEXT="hELLO";
+const T={typeStart:.6, perChar:.3, strike:2.5, pen:2.9, tab:3.7, swap:4.0, end:6.4};
+const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+const ease=x=>{x=clamp(x);return x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2;};
+const prog=(t,a,d)=>ease((t-a)/d);
+function draw(p,v){const L=p.getTotalLength();p.style.strokeDasharray=L;p.style.strokeDashoffset=L*(1-v);p.style.opacity=v>0?1:0;}
+function key(el,down,red){el.style.transform=down?'translateY(8px)':'';el.style.boxShadow=down?'0 2px 0 #E9B79C':'';el.style.borderColor=red&&down?'#D93A12':'';}
+function render(t){
+  const text=document.getElementById('text'), pen=document.getElementById('pen');
+  const after=prog(t,T.swap,.4);
+  const n=clamp(Math.floor((t-T.typeStart)/T.perChar)+1,0,TEXT.length);
+  const word = after>.5 ? 'Hello' : (t<T.typeStart?'':TEXT.slice(0,n));
+  text.innerHTML = word + ((t<T.strike||after>.5)?'<span class="caret"></span>':'');
+  text.style.opacity = after>0&&after<1 ? Math.abs(after-.5)*2 : 1;
+  // Caps Lock: on during the mistake, switched off on the fix
+  const capsOn = t<T.swap;
+  document.getElementById('led').style.background = capsOn ? '#5BD16B' : '#E9DCD2';
+  document.getElementById('led').style.boxShadow = capsOn ? '0 0 16px #5BD16B' : 'none';
+  key(document.getElementById('caps'), t<.25 || (t>=T.swap&&t<T.swap+.25));
+  key(document.getElementById('tab'), t>=T.tab&&t<T.tab+.3, true);
+  const r=text.getBoundingClientRect(); const s=document.createElement('span'); s.textContent=TEXT; s.style.cssText='position:absolute;visibility:hidden;font-size:84px;white-space:pre'; document.body.appendChild(s);
+  const w=s.getBoundingClientRect().width; s.remove();
+  const y=r.top+r.height/2+6, x0=r.left-10, x1=r.left+w+12;
+  document.getElementById('strike').setAttribute('d',`M${x0} ${y+5} C ${x0+80} ${y-8}, ${x1-80} ${y+10}, ${x1} ${y-5}`);
+  draw(document.getElementById('strike'), prog(t,T.strike,.4)*(1-after));
+  pen.style.left=(r.left+10)+'px'; pen.style.top=(r.top-150)+'px';
+  const pp=prog(t,T.pen,.5); pen.style.clipPath=`inset(-30px ${100-pp*100}% -30px -10px)`; pen.style.opacity=1-after;
+  const tx=r.left+w+44, ty=r.top+40;
+  document.getElementById('tick').setAttribute('d',`M${tx} ${ty} l24 26 l48 -60`);
+  draw(document.getElementById('tick'), prog(t,T.swap+.4,.35));
+  document.getElementById('results').style.opacity = prog(t,T.swap+.5,.4);
+  const fade=1-prog(t,T.end-.4,.4); ['.search','.ink','#results'].forEach(q=>{const e=document.querySelector(q); e.style.opacity=(q==='#results'?prog(t,T.swap+.5,.4):1)*fade;});
+}
+const t=parseFloat((location.hash||'#0').slice(1))||0;
+document.fonts.ready.then(()=>render(t));
+</script>
+</body>
+</html>

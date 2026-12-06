@@ -1,0 +1,145 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>PhitPup Store shots</title>
+<!-- Picture-first Microsoft Store screenshots, 1920x1080. Open as store-shots.html#th-1 ... #en-4 -->
+<style>
+@font-face { font-family: Plex; src: url(../../assets/fonts/IBMPlexSansThai-Medium.ttf); }
+@font-face { font-family: PlexR; src: url(../../assets/fonts/IBMPlexSansThai-Regular.ttf); }
+@font-face { font-family: Pen; src: url(../../assets/fonts/Mali-SemiBold.ttf); }
+@font-face { font-family: Serif; src: url(../../assets/fonts/NotoSerifThai-Bold.ttf); }
+:root { --paper:#FBF7F0; --ink:#1E1B18; --red:#D93A12; --line:#ECE3D6; --muted:#9A8F82; }
+* { box-sizing:border-box; margin:0; }
+html,body { width:1920px; height:1080px; overflow:hidden; }
+body { position:relative; font-family:Plex, sans-serif; color:var(--ink); background:var(--paper);
+  background-image:repeating-linear-gradient(to bottom, transparent 0 62px, var(--line) 62px 64px); background-position:0 32px; }
+.margin { position:absolute; left:96px; top:0; bottom:0; width:3px; background:#EBC9BC; }
+h1 { position:absolute; left:0; right:0; top:96px; text-align:center; font-family:Serif; font-size:84px; line-height:1.15; }
+body.en h1 { font-family:Georgia, serif; }
+h1 em { font-style:normal; color:var(--red); }
+.brand { position:absolute; left:150px; bottom:70px; display:flex; align-items:center; gap:16px; font-size:32px; }
+.brand img { width:56px; height:56px; }
+.shot { display:none; } .shot.on { display:block; }
+.card { position:absolute; background:#fff; border-radius:28px; box-shadow:0 2px 0 #E4DACB, 0 40px 80px -40px rgba(60,40,20,.4); }
+/* the real PhitPup suggestion bubble */
+.bubble { position:absolute; display:flex; align-items:center; gap:18px; padding:18px 22px; background:#FFFDF9; border:2px solid #EDE5DA; border-radius:14px;
+  box-shadow:0 14px 30px -12px rgba(60,40,20,.35); white-space:nowrap; }
+.badge { min-width:56px; height:56px; padding:0 12px; border-radius:28px; background:var(--red); color:#fff; display:grid; place-items:center; font-size:26px; }
+.sugg { font-size:60px; color:var(--red); font-family:Plex; font-weight:700; }
+.chip { font-size:28px; padding:8px 16px; border-radius:10px; background:#F1EBE2; color:#5f574f; }
+.skip { font-size:28px; padding:6px 14px; border-radius:10px; border:2px solid #CFC5B8; color:#3d3833; }
+.typed { position:absolute; font-family:PlexR; font-size:96px; white-space:pre; }
+.caret { display:inline-block; width:5px; height:92px; background:var(--ink); vertical-align:-12px; margin-left:4px; }
+.pen { font-family:Pen; color:var(--red); }
+.arrow { position:absolute; }
+.key { position:absolute; width:200px; height:130px; border-radius:24px; background:#fff; border:2px solid #E6DCCD; box-shadow:0 10px 0 #DDD2C2; display:grid; place-items:center; }
+svg.ink { position:absolute; inset:0; width:1920px; height:1080px; overflow:visible; pointer-events:none; }
+.pair { position:absolute; width:360px; height:330px; }
+.pair .bad { position:absolute; left:0; right:0; top:50px; text-align:center; font-family:PlexR; font-size:72px; color:#6d655d; white-space:pre; }
+.pair .good { position:absolute; left:0; right:0; top:190px; text-align:center; font-family:Pen; font-size:80px; color:var(--red); white-space:pre; }
+.pair svg { position:absolute; inset:0; overflow:visible; }
+.word { position:absolute; font-family:PlexR; font-size:80px; white-space:pre; }
+.tag { position:absolute; font-size:30px; padding:10px 20px; border-radius:24px; background:#E9F4EA; color:#2E7D3A; display:flex; gap:10px; align-items:center; }
+</style>
+</head>
+<body>
+<div class="margin"></div>
+
+<!-- 1: wrong keyboard layout -->
+<section class="shot" id="s1">
+  <h1 data-th="ลืมเปลี่ยนภาษา? กด <em>Tab</em>" data-en="Wrong keyboard? Press <em>Tab</em>"></h1>
+  <div class="card" style="left:200px; top:330px; width:800px; height:520px"></div>
+  <div class="typed" id="s1typed" style="left:280px; top:430px"></div>
+  <div class="bubble" id="s1bubble" style="left:268px; top:580px"><span class="badge" id="s1badge"></span><span class="sugg" id="s1sugg"></span><span class="chip">Tab</span><span class="skip" data-th="ไม่ต้องแก้" data-en="Leave it"></span></div>
+  <svg class="arrow" style="left:1040px; top:520px" width="180" height="120" viewBox="0 0 180 120"><path d="M10 64 C 60 40, 110 40, 160 60 M132 30 L164 60 L130 88" fill="none" stroke="#D93A12" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <div class="card" style="left:1260px; top:330px; width:520px; height:520px"></div>
+  <div class="typed" id="s1fixed" style="left:1340px; top:530px"></div>
+  <svg class="ink"><path id="s1tick" d="" fill="none" stroke="#D93A12" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/></svg>
+</section>
+
+<!-- 2: slips -->
+<section class="shot" id="s2">
+  <h1 data-th="นิ้วพลาด <em>ก็จับได้</em>" data-en="Slips, <em>caught</em>"></h1>
+  <div id="pairs"></div>
+</section>
+
+<!-- 3: you decide -->
+<section class="shot" id="s3">
+  <h1 data-th="แก้ หรือ ไม่แก้ <em>คุณเลือก</em>" data-en="Fix it or keep it. <em>Your call.</em>"></h1>
+  <div class="card" style="left:200px; top:330px; width:720px; height:520px"></div>
+  <div class="word" id="s3word1" style="left:280px; top:440px"></div>
+  <div class="bubble" style="left:268px; top:580px"><span class="badge" id="s3badge"></span><span class="sugg" id="s3sugg"></span><span class="chip">Tab</span><span class="skip" id="s3skip" data-th="ไม่ต้องแก้" data-en="Leave it"></span></div>
+  <svg class="arrow" style="left:960px; top:520px" width="180" height="120" viewBox="0 0 180 120"><path d="M10 64 C 60 40, 110 40, 160 60 M132 30 L164 60 L130 88" fill="none" stroke="#D93A12" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <div class="card" style="left:1180px; top:330px; width:600px; height:520px"></div>
+  <div class="word" id="s3word2" style="left:1260px; top:440px"></div>
+  <div class="tag" style="left:1260px; top:600px"><svg width="30" height="30" viewBox="0 0 30 30"><path d="M5 16l7 7 14-16" fill="none" stroke="#2E7D3A" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-th="จำแล้ว" data-en="Remembered"></span></div>
+  <svg class="ink"><ellipse id="s3circle" fill="none" stroke="#D93A12" stroke-width="6"/></svg>
+</section>
+
+<!-- 4: privacy -->
+<section class="shot" id="s4">
+  <h1 data-th="ไม่ส่ง ไม่เก็บ <em>อยู่ในเครื่องคุณ</em>" data-en="Nothing leaves <em>your PC</em>"></h1>
+  <svg class="ink" viewBox="0 0 1920 1080">
+    <!-- laptop -->
+    <rect x="500" y="360" width="620" height="400" rx="26" fill="#1E1B18"/>
+    <rect x="524" y="384" width="572" height="352" rx="10" fill="#fff"/>
+    <rect x="430" y="760" width="760" height="40" rx="14" fill="#CFC2AF"/>
+    <rect x="740" y="760" width="140" height="14" rx="7" fill="#B8AA95"/>
+    <!-- windows-style taskbar dots -->
+    <rect x="524" y="700" width="572" height="36" fill="#F3EEE7"/>
+    <rect x="790" y="708" width="20" height="20" rx="3" fill="#4A8BD6"/><rect x="820" y="708" width="20" height="20" rx="3" fill="#CFC5B8"/>
+    <!-- text lines on screen -->
+    <rect x="580" y="450" width="380" height="22" rx="11" fill="#E4DBCF"/>
+    <rect x="580" y="500" width="300" height="22" rx="11" fill="#E4DBCF"/>
+    <rect x="580" y="550" width="340" height="22" rx="11" fill="#E4DBCF"/>
+    <!-- padlock on screen -->
+    <rect x="960" y="560" width="90" height="74" rx="14" fill="#D93A12"/>
+    <path d="M976 560v-22a29 29 0 0 1 58 0v22" fill="none" stroke="#D93A12" stroke-width="13"/>
+    <circle cx="1005" cy="592" r="9" fill="#fff"/>
+    <g transform="translate(40,80)"><!-- dashed line up to the cloud, cut -->
+    <path d="M1120 450 C 1200 400, 1240 380, 1300 360" fill="none" stroke="#9A8F82" stroke-width="7" stroke-dasharray="4 18" stroke-linecap="round"/>
+    <!-- cloud -->
+    <path d="M1340 420 a70 70 0 0 1 20 -138 a95 95 0 0 1 180 -20 a70 70 0 0 1 80 100 a58 58 0 0 1 -30 58 z" fill="#fff" stroke="#CFC5B8" stroke-width="6"/>
+    <!-- red pen cross over the cloud -->
+    <path d="M1330 250 C 1420 300, 1520 360, 1630 430" fill="none" stroke="#D93A12" stroke-width="14" stroke-linecap="round"/>
+    <path d="M1630 240 C 1540 300, 1440 370, 1340 440" fill="none" stroke="#D93A12" stroke-width="14" stroke-linecap="round"/></g>
+  </svg>
+</section>
+
+<div class="brand"><img src="../../site/logo.svg" alt=""><span>ผิดปุ๊บ PhitPup</span></div>
+
+<script>
+const [lang, n] = (location.hash.slice(1) || 'th-1').split('-');
+document.body.classList.add(lang);
+document.querySelectorAll('[data-th]').forEach(e => e.innerHTML = e.dataset[lang]);
+document.getElementById('s' + n).classList.add('on');
+
+// 1: wrong layout
+const W = lang === 'th' ? { typed:'l;ylfu', badge:'TH', fix:'สวัสดี' } : { typed:'เนนก', badge:'EN', fix:'good' };
+s1typed.innerHTML = W.typed + '<span class="caret"></span>';
+s1badge.textContent = W.badge; s1sugg.textContent = W.fix; s1fixed.textContent = W.fix;
+
+// 2: four slips
+const P = lang === 'th'
+  ? [['ส้วสดี','สวัสดี'],['teh','the'],['hELLO','Hello'],['the the','the']]
+  : [['teh','the'],['hELLO','Hello'],['the the','the'],['ส้วสดี','สวัสดี']];
+pairs.innerHTML = P.map((p,i) => `<div class="card pair" style="left:${200+i*400}px; top:360px">
+  <div class="bad">${p[0]}</div><div class="good">${p[1]}</div>
+  <svg width="360" height="330"><path d="M60 ${100+18} C 140 ${100+6}, 220 ${100+26}, 300 ${100+10}" fill="none" stroke="#D93A12" stroke-opacity=".85" stroke-width="7" stroke-linecap="round"/>
+  <path d="M180 165 v18 m-12 -10 l12 12 l12 -12" fill="none" stroke="#9A8F82" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>`).join('');
+
+// 3: you decide - a shop name stays as typed
+const D = lang === 'th' ? { w:'ช้อปปี้', badge:'สะกด', s:'ช้อปปิ้ง' } : { w:"ช้อปปี้", badge:"Spell", s:"ช้อปปิ้ง" };
+s3word1.textContent = D.w; s3word2.textContent = D.w; s3badge.textContent = D.badge; s3sugg.textContent = D.s;
+
+document.fonts.ready.then(() => {
+  const r = s1fixed.getBoundingClientRect();
+  s1tick.setAttribute('d', `M${r.right+40} ${r.top+60} l28 30 l56 -72`);
+  const k = s3skip.getBoundingClientRect();
+  Object.entries({ cx:(k.left+k.right)/2, cy:(k.top+k.bottom)/2, rx:k.width/2+16, ry:k.height/2+18 }).forEach(([a,v]) => s3circle.setAttribute(a, v));
+  s3circle.setAttribute('transform', `rotate(-4 ${(k.left+k.right)/2} ${(k.top+k.bottom)/2})`);
+});
+</script>
+</body>
+</html>

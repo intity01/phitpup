@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>PhitPup topic scene</title>
+<style>
+@font-face { font-family: Plex; src: url(../../assets/fonts/IBMPlexSansThai-Medium.ttf); }
+@font-face { font-family: Pen; src: url(../../assets/fonts/Mali-SemiBold.ttf); }
+@font-face { font-family: Serif; src: url(../../assets/fonts/NotoSerifThai-Bold.ttf); }
+:root { --paper:#FBF7F0; --ink:#1E1B18; --red:#D93A12; --line:#ECE3D6; --muted:#9A8F82; }
+* { box-sizing:border-box; margin:0; }
+html,body { width:1080px; height:1080px; overflow:hidden; background:var(--paper); }
+body { position:relative; font-family:Plex, sans-serif; color:var(--ink);
+  background-image:repeating-linear-gradient(to bottom, transparent 0 63px, var(--line) 63px 65px);
+  background-position:0 40px; }
+.margin { position:absolute; left:92px; top:0; bottom:0; width:3px; background:#EBC9BC; }
+.card { position:absolute; left:150px; top:250px; width:800px; height:330px; background:#fff;
+  border-radius:28px; box-shadow:0 2px 0 #E4DACB, 0 30px 60px -30px rgba(60,40,20,.35); }
+.typed { position:absolute; left:70px; top:190px; font-size:104px; line-height:1; white-space:pre; letter-spacing:1px; }
+.caret { display:inline-block; width:5px; height:100px; background:var(--ink); vertical-align:-14px; margin-left:4px; }
+.fixed { position:absolute; left:70px; top:113px; font-size:104px; line-height:1; white-space:pre; }
+.pen { position:absolute; left:80px; top:36px; font-family:Pen; font-size:92px; color:var(--red); white-space:pre; transform:rotate(-3deg); transform-origin:left bottom; }
+svg.ink { position:absolute; left:0; top:0; width:1080px; height:1080px; pointer-events:none; overflow:visible; }
+.keys { position:absolute; left:150px; top:660px; width:800px; display:flex; gap:18px; justify-content:center; }
+.key { position:relative; width:112px; height:112px; border-radius:20px; background:#fff;
+  box-shadow:0 8px 0 #DDD2C2, 0 9px 0 #CFC2AF; border:2px solid #E6DCCD; }
+.key.wide { width:170px; }
+.key .en { position:absolute; left:18px; top:12px; font-size:38px; }
+.key .th { position:absolute; right:18px; bottom:10px; font-size:40px; color:var(--red); }
+.key .ic { position:absolute; inset:0; display:grid; place-items:center; }
+.brand { position:absolute; left:150px; bottom:84px; display:flex; align-items:center; gap:18px; font-family:Serif; font-size:38px; }
+.brand img { width:64px; height:64px; }
+</style>
+</head>
+<body>
+<div class="margin"></div>
+<div class="card">
+  <div class="typed" id="typed"></div>
+  <div class="fixed" id="fixed">สวัสดี</div>
+  <div class="pen" id="pen">สวัสดี</div>
+</div>
+<div class="keys" id="keys">
+  <div class="key wide" data-k="tab"><div class="ic"><svg width="80" height="50" viewBox="0 0 80 50"><path d="M6 25H66M48 8l18 17-18 17M72 6v38" fill="none" stroke="#1E1B18" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div>
+  <div class="key" data-k="l"><span class="en">L</span><span class="th">ส</span></div>
+  <div class="key" data-k=";"><span class="en">;</span><span class="th">ว</span></div>
+  <div class="key" data-k="y"><span class="en">Y</span><span class="th">&#x25CC;ั</span></div>
+  <div class="key" data-k="f"><span class="en">F</span><span class="th">ด</span></div>
+  <div class="key" data-k="u"><span class="en">U</span><span class="th">&#x25CC;ี</span></div>
+</div>
+<svg class="ink" id="ink">
+  <path id="strike" fill="none" stroke="#D93A12" stroke-opacity=".85" stroke-width="7" stroke-linecap="round"/>
+  <path id="mark" fill="none" stroke="#D93A12" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <path id="tick" fill="none" stroke="#D93A12" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+<div class="brand"><img src="../../site/logo.svg" alt=""><span>ผิดปุ๊บ</span></div>
+<script>
+const TEXT = "l;ylfu";
+const T = { typeStart:.5, perChar:.28, strike:2.7, pen:3.2, tab:4.0, swap:4.3, end:6.4 };
+const clamp = (x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+const ease = x=>{ x=clamp(x); return x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2; };
+const prog = (t,a,d)=>ease((t-a)/d);
+function draw(path, p){ const L=path.getTotalLength(); path.style.strokeDasharray=L; path.style.strokeDashoffset=L*(1-p); path.style.opacity=p>0?1:0; }
+
+function render(t){
+  const typed=document.getElementById('typed'), fixed=document.getElementById('fixed'), pen=document.getElementById('pen');
+  const n = clamp(Math.floor((t-T.typeStart)/T.perChar)+1, 0, TEXT.length);
+  const caretOn = t < T.strike && (t < T.typeStart ? Math.floor(t*4)%2===0 : true);
+  typed.innerHTML = TEXT.slice(0, t<T.typeStart?0:n) + (caretOn?'<span class="caret"></span>':'');
+
+  // key presses
+  document.querySelectorAll('.key').forEach(k=>{ k.style.transform=''; k.style.boxShadow=''; k.style.background='#fff'; k.style.borderColor=''; });
+  if (t>=T.typeStart && t<T.typeStart+TEXT.length*T.perChar){
+    const i=Math.floor((t-T.typeStart)/T.perChar), local=(t-T.typeStart)-i*T.perChar;
+    if(local<.16) press(TEXT[i]);
+  }
+  const tabP = t>=T.tab && t<T.tab+.3;
+  if(tabP) press('tab', true);
+
+  // strike + caret mark
+  const r = typed.getBoundingClientRect();
+  const y = r.top + 58, x0=r.left-12, x1=r.left+measure()+14;
+  document.getElementById('strike').setAttribute('d', `M${x0} ${y+6} C ${x0+120} ${y-6}, ${x1-160} ${y+12}, ${x1} ${y-4}`);
+  const mx = r.left + measure()*0.5;
+  document.getElementById('mark').setAttribute('d', `M${mx-26} ${r.top-8} L${mx} ${r.top-44} L${mx+26} ${r.top-8}`);
+  const after = prog(t, T.swap, .4);
+  draw(document.getElementById('strike'), prog(t,T.strike,.45));
+  draw(document.getElementById('mark'), prog(t,T.pen-.1,.3));
+  const penP = prog(t,T.pen,.55);
+  pen.style.clipPath = `inset(-30px ${100-penP*100}% -30px -10px)`;
+  pen.style.opacity = 1-after;
+  document.getElementById('strike').style.opacity = t>=T.strike ? 1-after : 0;
+  document.getElementById('mark').style.opacity = t>=T.pen-.1 ? 1-after : 0;
+  typed.style.opacity = 1-after;
+  fixed.style.opacity = after;
+  fixed.style.transform = `translateY(${(1-after)*-77}px)`;
+
+  // tick after the fix
+  const fr = fixed.getBoundingClientRect(), tx = fr.left + fixed.scrollWidth + 50, ty = fr.top + 50;
+  document.getElementById('tick').setAttribute('d', `M${tx} ${ty} l26 28 l52 -66`);
+  draw(document.getElementById('tick'), prog(t, T.swap+.35, .35));
+
+  // fade out to loop
+  document.body.style.opacity = 1 - prog(t, T.end-.35, .35)*.0; // keep paper; fade content instead
+  const fade = 1 - prog(t, T.end-.4, .4);
+  document.querySelector('.card').style.opacity = fade;
+  document.getElementById('ink').style.opacity = fade;
+}
+function press(k, red){ const el=document.querySelector(`.key[data-k="${k}"]`); if(!el) return;
+  el.style.transform='translateY(7px)'; el.style.boxShadow='0 1px 0 #CFC2AF';
+  if(red){ el.style.background='#FFE9E0'; el.style.borderColor='#D93A12'; } }
+function measure(){ const s=document.createElement('span'); s.className='typed'; s.style.position='absolute'; s.style.visibility='hidden'; s.style.left='0'; s.style.top='0';
+  s.textContent=TEXT; document.querySelector('.card').appendChild(s); const w=s.getBoundingClientRect().width; s.remove(); return w; }
+
+const t = parseFloat((location.hash||'#0').slice(1)) || 0;
+document.fonts.ready.then(()=>render(t));
+</script>
+</body>
+</html>
