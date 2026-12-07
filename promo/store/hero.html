@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>PhitPup Store hero</title>
+<!-- 16:9 "Super hero art" for the Microsoft Store (1920x1080, no product name: the Store draws
+     the title, rating and button over the left side, so the picture sits on the right). -->
+<style>
+@font-face { font-family: Plex; src: url(../../assets/fonts/IBMPlexSansThai-Medium.ttf); }
+@font-face { font-family: Pen; src: url(../../assets/fonts/Mali-SemiBold.ttf); }
+:root { --paper:#FBF7F0; --ink:#1E1B18; --red:#D93A12; --line:#ECE3D6; }
+* { box-sizing:border-box; margin:0; }
+html,body { width:1920px; height:1080px; overflow:hidden; }
+body { position:relative; font-family:Plex, sans-serif; color:var(--ink);
+  background:radial-gradient(900px 700px at 1350px 520px, #6B3A2A 0%, #3A2219 55%, #1E1411 100%); }
+.sheet { position:absolute; left:930px; top:150px; width:840px; height:820px; border-radius:22px;
+  background:var(--paper);
+  background-image:repeating-linear-gradient(to bottom, transparent 0 63px, var(--line) 63px 65px);
+  background-position:0 30px; transform:rotate(-2.5deg);
+  box-shadow:0 50px 90px -30px rgba(0,0,0,.65); }
+.margin { position:absolute; left:70px; top:0; bottom:0; width:3px; background:#EBC9BC; }
+.card { position:absolute; left:110px; top:150px; width:640px; height:300px; background:#fff;
+  border-radius:26px; box-shadow:0 2px 0 #E4DACB, 0 30px 60px -30px rgba(60,40,20,.35); }
+.typed { position:absolute; left:60px; top:170px; font-size:92px; line-height:1; white-space:pre; color:#8F8478; }
+.pen { position:absolute; left:64px; top:30px; font-family:Pen; font-size:100px; color:var(--red);
+  white-space:pre; transform:rotate(-3deg); transform-origin:left bottom; }
+svg.ink { position:absolute; left:0; top:0; width:840px; height:820px; overflow:visible; }
+.key { position:absolute; left:310px; top:540px; width:220px; height:130px; border-radius:22px;
+  background:#FFE9E0; border:3px solid var(--red); transform:translateY(6px);
+  box-shadow:0 3px 0 #E0B4A4, 0 4px 0 #CFA08F; display:grid; place-items:center; }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <div class="margin"></div>
+  <div class="card">
+    <div class="pen">สวัสดี</div>
+    <div class="typed">l;ylfu</div>
+  </div>
+  <div class="key"><svg width="110" height="64" viewBox="0 0 80 50"><path d="M6 25H66M48 8l18 17-18 17M72 6v38" fill="none" stroke="#D93A12" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+  <svg class="ink" viewBox="0 0 840 820">
+    <!-- strike through the slip, a tick after the fix -->
+    <path d="M160 380 C 260 372, 380 388, 470 376" fill="none" stroke="#D93A12" stroke-opacity=".85" stroke-width="8" stroke-linecap="round"/>
+    <path d="M500 250 L 530 282 L 590 210" fill="none" stroke="#D93A12" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>
+</div>
+</body>
+</html>
