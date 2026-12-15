@@ -134,6 +134,15 @@ fn thai_for(en: &str) -> Option<&'static str> {
         }
         "Forget what it learned" => "ลืมสิ่งที่เรียนรู้",
         "Start with Windows" => "เปิดพร้อม Windows",
+        "Start with Windows: switch it on in Startup apps\u{2026}" => {
+            "เปิดพร้อม Windows: ไปเปิดในหน้าแอปที่เริ่มพร้อม Windows\u{2026}"
+        }
+        "Start with Windows: set by your organization" => "เปิดพร้อม Windows: องค์กรของคุณตั้งไว้",
+        "Switched off in Windows. Click to open Startup apps and switch PhitPup on there." => {
+            "ปิดอยู่ใน Windows คลิกเพื่อเปิดหน้าแอปที่เริ่มพร้อม Windows แล้วเปิด PhitPup ที่นั่น"
+        }
+        "Switched off by your organization." => "องค์กรของคุณปิดไว้",
+        "Switched on by your organization." => "องค์กรของคุณเปิดไว้",
         "Turn off in full-screen windows" => "ปิดในหน้าต่างเต็มจอ",
         "Games, videos and presentations." => "เกม วิดีโอ และงานนำเสนอ",
         "Settings file" => "ไฟล์ตั้งค่า",

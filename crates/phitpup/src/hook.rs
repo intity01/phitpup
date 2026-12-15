@@ -18,7 +18,7 @@
 //! Where [`context::gate`] says PhitPup is off (password fields and the
 //! like), keys pass untouched and nothing is remembered.
 
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicPtr, AtomicU64, Ordering};
 
 use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -29,8 +29,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetForegroundWindow, HC_ACTION, KBDLLHOOKSTRUCT, MSLLHOOKSTRUCT,
-    PostThreadMessageW, SetWindowsHookExW, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP,
-    WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDOWN,
+    PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL,
+    WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_RBUTTONDOWN, WM_SYSKEYDOWN,
+    WM_SYSKEYUP, WM_XBUTTONDOWN,
 };
 
 use phitpup_core::Kind;
@@ -66,20 +67,43 @@ const SWITCH_GRACE: std::time::Duration = std::time::Duration::from_millis(600);
 /// ToUnicodeEx: leave the keyboard state (dead keys) alone. Windows 10 1607+.
 const NO_STATE_CHANGE: u32 = 0x4;
 
+/// The installed hooks, so that [`rearm`] can take them out first.
+pub static KEYBOARD: AtomicPtr<std::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
+static MOUSE: AtomicPtr<std::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
+
 pub fn install() -> Result<(), String> {
     // SAFETY: the hook procedures are 'static functions, and this thread runs
     // a message loop for as long as the process lives.
     unsafe {
         CAPS.store(GetKeyState(VK_CAPITAL.into()) & 1 != 0, Ordering::Relaxed);
         let module = GetModuleHandleW(std::ptr::null());
-        if SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard), module, 0).is_null() {
+        let kb = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard), module, 0);
+        if kb.is_null() {
             return Err("could not install the keyboard hook".into());
         }
-        if SetWindowsHookExW(WH_MOUSE_LL, Some(mouse), module, 0).is_null() {
+        KEYBOARD.store(kb, Ordering::Relaxed);
+        let ms = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse), module, 0);
+        if ms.is_null() {
+            UnhookWindowsHookEx(KEYBOARD.swap(std::ptr::null_mut(), Ordering::Relaxed));
             return Err("could not install the mouse hook".into());
         }
+        MOUSE.store(ms, Ordering::Relaxed);
     }
     Ok(())
+}
+
+/// Takes the hooks out, even if Windows already removed them, and puts
+/// them back: never two of each. Only on the thread that called [`install`].
+pub fn rearm() -> Result<(), String> {
+    for hook in [&KEYBOARD, &MOUSE] {
+        let old = hook.swap(std::ptr::null_mut(), Ordering::Relaxed);
+        if !old.is_null() {
+            // SAFETY: a handle from SetWindowsHookExW on this thread; fails
+            // harmlessly if Windows removed the hook already.
+            unsafe { UnhookWindowsHookEx(old) };
+        }
+    }
+    install()
 }
 
 fn down(vk: u16) -> bool {
@@ -205,7 +229,13 @@ fn refresh(app: &App, quiet: bool) {
 }
 
 unsafe extern "system" fn keyboard(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code == HC_ACTION as i32 && matches!(wparam as u32, WM_KEYDOWN | WM_SYSKEYDOWN) {
+    let down = matches!(wparam as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+    if code == HC_ACTION as i32 {
+        // SAFETY: for HC_ACTION, lparam points to a KBDLLHOOKSTRUCT.
+        let k = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
+        crate::power::key_seen(k.vkCode, down);
+    }
+    if code == HC_ACTION as i32 && down {
         // SAFETY: for HC_ACTION, lparam points to a KBDLLHOOKSTRUCT.
         let k = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
         if k.dwExtraInfo != inject::TAG {

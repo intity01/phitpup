@@ -114,6 +114,7 @@ pub(super) fn general(b: &mut Builder, c: &Config, y: f32) -> f32 {
         y += 72.0;
     }
 
+    let startup = settings::startup();
     let toggles = [
         (
             t("Underline the word instead of a bubble"),
@@ -155,9 +156,9 @@ pub(super) fn general(b: &mut Builder, c: &Config, y: f32) -> f32 {
         ),
         (
             t("Start with Windows"),
-            "",
+            startup.note(),
             Hit::Startup,
-            settings::starts_with_windows(),
+            startup.on(),
         ),
         (
             t("Turn off in full-screen windows"),

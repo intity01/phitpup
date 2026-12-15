@@ -59,7 +59,7 @@ pub(super) fn click(hwnd: HWND, hit: Option<Hit>) {
             with(|w| w.advanced = !w.advanced);
         }
         Hit::DoubleShift => edit(|c| c.double_shift = !c.double_shift),
-        Hit::Startup => settings::set_start_with_windows(!settings::starts_with_windows()),
+        Hit::Startup => settings::toggle_start_with_windows(),
         Hit::Fullscreen => edit(|c| c.off_in_fullscreen = !c.off_in_fullscreen),
         Hit::OpenFile => settings::open_file(),
         // phitpup-update.exe or the Microsoft Store does the checking:

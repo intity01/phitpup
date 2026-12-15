@@ -64,7 +64,7 @@ pub fn run(root: &Path, args: &[String]) {
     if !unlocked() {
         fail_early("the screen is locked; unlock it and run again");
     }
-    let exe = build(root);
+    let exe = build(root, false);
     let dir = root.join("target-soak");
     let home = dir.join("home");
     let _ = std::fs::remove_dir_all(&home);

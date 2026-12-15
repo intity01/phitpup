@@ -108,20 +108,19 @@ fn task() -> windows::core::Result<StartupTask> {
 /// The last StartupTask answer and when it was asked. The settings window
 /// asks on every paint, so it is kept for a moment rather than asking WinRT
 /// each time.
-static STARTUP: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+static STARTUP: Mutex<Option<(Instant, Startup)>> = Mutex::new(None);
 
-/// Whether the StartupTask is on.
-pub fn starts_with_windows() -> bool {
+/// What the StartupTask says, all five states of it.
+pub fn startup() -> Startup {
     let mut cache = STARTUP.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((at, on)) = *cache
+    if let Some((at, state)) = *cache
         && at.elapsed() < Duration::from_secs(2)
     {
-        return on;
+        return state;
     }
-    let on = on_mta(|| task()?.State())
-        .is_some_and(|s| s == StartupTaskState::Enabled || s == StartupTaskState::EnabledByPolicy);
-    *cache = Some((Instant::now(), on));
-    on
+    let state = on_mta(|| task()?.State()).map_or(Startup::Off, |s| Startup::from_task(s.0));
+    *cache = Some((Instant::now(), state));
+    state
 }
 
 /// Turns the StartupTask on or off. Once the person has turned PhitPup off
@@ -266,4 +265,114 @@ fn restart_after_update() {
             RESTART_NO_CRASH | RESTART_NO_HANG | RESTART_NO_REBOOT,
         )
     };
+}
+
+/// Whether Windows starts PhitPup at sign-in, as Windows itself sees it.
+/// Both builds: the Store build reads its StartupTask, the installer build
+/// its Run value (crate::settings::startup).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Startup {
+    On,
+    Off,
+    /// Switched off in Task Manager or Settings: only there can it be
+    /// switched back on.
+    OffInWindows,
+    /// Switched off by the organisation that manages this PC.
+    OffByPolicy,
+    /// Switched on by the organisation that manages this PC.
+    OnByPolicy,
+}
+
+impl Startup {
+    /// The Store build's StartupTaskState: 0 Disabled, 1 DisabledByUser,
+    /// 2 Enabled, 3 DisabledByPolicy, 4 EnabledByPolicy.
+    pub fn from_task(state: i32) -> Self {
+        match state {
+            1 => Self::OffInWindows,
+            2 => Self::On,
+            3 => Self::OffByPolicy,
+            4 => Self::OnByPolicy,
+            _ => Self::Off,
+        }
+    }
+
+    /// The installer build: whether the Run value is there, and the
+    /// StartupApproved\Run bytes for it, whose first byte is odd once it was
+    /// switched off in Task Manager or Settings (02 or 06 on, 03 off).
+    pub fn from_run(run: bool, approved: Option<&[u8]>) -> Self {
+        match approved.and_then(|b| b.first()) {
+            _ if !run => Self::Off,
+            Some(b) if b & 1 == 1 => Self::OffInWindows,
+            _ => Self::On,
+        }
+    }
+
+    pub fn on(self) -> bool {
+        matches!(self, Self::On | Self::OnByPolicy)
+    }
+
+    /// The tray menu item, with plain words when only Windows can change it.
+    pub fn menu_label(self) -> &'static str {
+        crate::i18n::t(match self {
+            Self::OffInWindows => "Start with Windows: switch it on in Startup apps\u{2026}",
+            Self::OffByPolicy | Self::OnByPolicy => "Start with Windows: set by your organization",
+            Self::On | Self::Off => "Start with Windows",
+        })
+    }
+
+    /// Plain words for a state the switch alone cannot change; empty when
+    /// the switch does the job.
+    pub fn note(self) -> &'static str {
+        match self {
+            Self::OffInWindows => crate::i18n::t(
+                "Switched off in Windows. Click to open Startup apps and switch PhitPup on there.",
+            ),
+            Self::OffByPolicy => crate::i18n::t("Switched off by your organization."),
+            Self::OnByPolicy => crate::i18n::t("Switched on by your organization."),
+            Self::On | Self::Off => "",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn startup_task_states_map_to_what_the_switch_shows() {
+        use Startup::*;
+        let cases = [
+            (0, Off),
+            (1, OffInWindows),
+            (2, On),
+            (3, OffByPolicy),
+            (4, OnByPolicy),
+        ];
+        for (state, want) in cases {
+            assert_eq!(Startup::from_task(state), want, "state {state}");
+        }
+        assert_eq!(Startup::from_task(99), Off);
+        assert!(On.on() && OnByPolicy.on());
+        assert!(!Off.on() && !OffInWindows.on() && !OffByPolicy.on());
+        // Only the states the switch cannot change get words of their own.
+        assert!(On.note().is_empty() && Off.note().is_empty());
+        assert!(!OffInWindows.note().is_empty() && !OffByPolicy.note().is_empty());
+        assert!(!OnByPolicy.note().is_empty());
+    }
+
+    #[test]
+    fn run_value_and_startup_approved_map_to_what_the_switch_shows() {
+        use Startup::*;
+        let bytes = |first: u8| [first, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8];
+        assert_eq!(Startup::from_run(false, None), Off);
+        // An orphan approval without a Run value starts nothing.
+        assert_eq!(Startup::from_run(false, Some(&bytes(2))), Off);
+        assert_eq!(Startup::from_run(true, None), On);
+        assert_eq!(Startup::from_run(true, Some(&bytes(2))), On);
+        assert_eq!(Startup::from_run(true, Some(&bytes(6))), On);
+        assert_eq!(Startup::from_run(true, Some(&bytes(3))), OffInWindows);
+        assert_eq!(Startup::from_run(true, Some(&bytes(1))), OffInWindows);
+        assert_eq!(Startup::from_run(true, Some(&bytes(7))), OffInWindows);
+        assert_eq!(Startup::from_run(true, Some(&[])), On);
+    }
 }

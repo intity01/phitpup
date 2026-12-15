@@ -45,6 +45,8 @@ const WM_OPEN_SETTINGS: u32 = WM_APP + 11;
 const WM_QUIT_REQUEST: u32 = WM_APP + 12;
 /// Redraw the settings window (it lives on the tray thread).
 const WM_REFRESH: u32 = WM_APP + 13;
+/// Put the icon back if the notification area lost it (power.rs).
+const WM_RECHECK_ICON: u32 = WM_APP + 14;
 const CLASS: &str = "PhitPupTray";
 const RELOAD_TIMER: usize = 1;
 /// Checks now and then whether the update reminder is due.
@@ -199,11 +201,20 @@ pub fn open_settings_of_running_copy() -> bool {
 
 /// Redraws the settings window from any thread, e.g. as an update downloads.
 pub fn refresh_settings() {
+    post_to_tray(WM_REFRESH);
+}
+
+/// After sleep or a display change: puts the icon back if it is gone.
+pub fn recheck_icon() {
+    post_to_tray(WM_RECHECK_ICON);
+}
+
+fn post_to_tray(msg: u32) {
     // SAFETY: plain window lookup and post.
     unsafe {
         let hwnd = FindWindowW(wide(CLASS).as_ptr(), std::ptr::null());
         if !hwnd.is_null() {
-            PostMessageW(hwnd, WM_REFRESH, 0, 0);
+            PostMessageW(hwnd, msg, 0, 0);
         }
     }
 }
@@ -231,8 +242,9 @@ fn copy(dst: &mut [u16], s: &str) {
     dst[w.len()] = 0;
 }
 
-/// Adds or refreshes the icon and its tooltip for the paused state.
-fn update_icon(action: u32) {
+/// Adds or refreshes the icon and its tooltip for the paused state; false
+/// if the notification area refused.
+fn update_icon(action: u32) -> bool {
     let paused = paused();
     let mut nid = notify_data();
     nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
@@ -264,6 +276,7 @@ fn update_icon(action: u32) {
         }
         ICON_ADDED.store(ok, Ordering::Relaxed);
     }
+    ok
 }
 
 /// Whether the icon is in the notification area. Right after sign-in the
@@ -428,7 +441,7 @@ fn show_menu(hwnd: HWND) {
         let c = app.config.lock().unwrap();
         (c.mode, c.hotkey.label(), c.accept_key.label())
     };
-    let startup = settings::starts_with_windows();
+    let startup = settings::startup();
     let checked = |on: bool| if on { MF_CHECKED } else { 0 };
     // SAFETY: the menu is built, shown and destroyed here; strings are
     // NUL-terminated and copied by AppendMenu.
@@ -467,9 +480,9 @@ fn show_menu(hwnd: HWND) {
         );
         AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
         add(
-            MF_STRING | checked(startup),
+            MF_STRING | checked(startup.on()),
             CMD_STARTUP,
-            t("Start with Windows"),
+            startup.menu_label(),
         );
         AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
         add(MF_STRING, CMD_QUIT, t("Quit PhitPup"));
@@ -505,7 +518,7 @@ fn show_menu(hwnd: HWND) {
             settings::apply(c);
             debug!("mode: {}", mode.as_str());
         }
-        CMD_STARTUP => settings::set_start_with_windows(!startup),
+        CMD_STARTUP => settings::toggle_start_with_windows(),
         CMD_SETTINGS => window::open(),
         CMD_QUIT => quit(),
         _ => {}
@@ -588,6 +601,14 @@ unsafe extern "system" fn window_proc(
         }
         WM_REFRESH => {
             window::refresh();
+            0
+        }
+        WM_RECHECK_ICON => {
+            if !update_icon(NIM_MODIFY) {
+                debug!("the tray icon was gone; adding it again");
+                ICON_ADDED.store(false, Ordering::Relaxed);
+                update_icon(NIM_ADD);
+            }
             0
         }
         WM_QUIT_REQUEST => {

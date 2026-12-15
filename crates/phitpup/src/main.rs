@@ -57,6 +57,8 @@ mod inject;
 #[cfg(windows)]
 mod layout;
 #[cfg(windows)]
+mod power;
+#[cfg(windows)]
 mod report;
 #[cfg(windows)]
 mod settings;
@@ -118,7 +120,7 @@ mod app {
         TranslateMessage, WM_APP,
     };
 
-    use crate::{bubble, clipboard, context, edit, hook, inject, layout, settings, tray};
+    use crate::{bubble, clipboard, context, edit, hook, inject, layout, power, settings, tray};
 
     /// Posted by the hook to the worker: the user pressed Shift+Backspace.
     pub const WM_FIX: u32 = WM_APP + 1;
@@ -258,6 +260,7 @@ mod app {
         context::watch_focus();
         // SAFETY: plain query.
         tray::start(unsafe { GetCurrentThreadId() }, welcome, problems);
+        power::start();
         message_loop();
         debug!("quit from the tray");
         Ok(())

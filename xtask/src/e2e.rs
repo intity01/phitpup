@@ -7,7 +7,9 @@
 //! such as VS Code): then only Shift+Backspace and English are checked.
 //! `cargo xtask e2e nofield` types on an Edge page with no text box, as in a
 //! game: no bubble may show, and Tab must reach the page. `--exe <path>`
-//! tests that phitpup.exe instead of building one.
+//! tests that phitpup.exe instead of building one. `cargo xtask e2e resume`
+//! checks that PhitPup hooks the keyboard again after Windows removed its
+//! hook or the PC woke up (see `e2e/resume.rs`); it builds a test build.
 //!
 //! Builds the app, asks a running PhitPup to quit (and starts it again at the
 //! end), and starts the new build with its settings in `target-e2e/home`, so
@@ -19,6 +21,7 @@
 //! The keyboard and mouse must be left alone while it runs (about a minute),
 //! and the screen must not be locked. Your clipboard text is put back.
 
+mod resume;
 mod soak;
 pub use soak::run as soak;
 
@@ -84,6 +87,8 @@ enum Target {
     NoField,
     /// The open window whose title contains this.
     Window(String),
+    /// Notepad, with a test build that can remove its own keyboard hook.
+    Resume,
 }
 
 pub fn run(root: &Path, args: &[String]) {
@@ -104,9 +109,10 @@ pub fn run(root: &Path, args: &[String]) {
         ["auto"] => Target::Auto,
         ["edge"] => Target::Edge,
         ["nofield"] => Target::NoField,
+        ["resume"] => Target::Resume,
         ["window", title] => Target::Window(title.to_string()),
         _ => fail_early(
-            "usage: cargo xtask e2e [notepad | auto | edge | nofield | window \"<title>\"] [--quiet] [--exe <phitpup.exe>]",
+            "usage: cargo xtask e2e [notepad | auto | edge | nofield | resume | window \"<title>\"] [--quiet] [--exe <phitpup.exe>]",
         ),
     };
     // SAFETY: plain process setting, so screenshots are full size.
@@ -117,7 +123,7 @@ pub fn run(root: &Path, args: &[String]) {
     let exe = match given_exe {
         Some(exe) if exe.is_file() => exe,
         Some(exe) => fail_early(&format!("no such file: {}", exe.display())),
-        None => build(root),
+        None => build(root, matches!(target, Target::Resume)),
     };
     let dir = root.join("target-e2e");
     let home = dir.join("home");
@@ -168,16 +174,27 @@ fn fail_early(why: &str) -> ! {
     std::process::exit(2);
 }
 
-/// Builds the app and returns its exe.
-fn build(root: &Path) -> PathBuf {
-    let out = Command::new(env!("CARGO"))
-        .args([
-            "build",
-            "--release",
-            "-p",
-            "phitpup",
-            "--message-format=json",
-        ])
+/// Builds the app and returns its exe. A test build is optimised like a
+/// release but keeps debug assertions, which turn on the test-only switches
+/// (`PHITPUP_E2E_*`); it goes to its own folder.
+fn build(root: &Path, test_build: bool) -> PathBuf {
+    let mut cargo = Command::new(env!("CARGO"));
+    cargo.args([
+        "build",
+        "--release",
+        "-p",
+        "phitpup",
+        "--message-format=json",
+    ]);
+    if test_build {
+        cargo.args([
+            "--config",
+            "profile.release.debug-assertions=true",
+            "--target-dir",
+            "target-e2e/build",
+        ]);
+    }
+    let out = cargo
         .current_dir(root)
         .stderr(Stdio::inherit())
         .output()
@@ -225,7 +242,11 @@ struct Run {
 impl Run {
     fn start(&mut self, file: &Path) -> Result<(), String> {
         let log = std::fs::File::create(&self.log).map_err(|e| format!("the log: {e}"))?;
-        let child = Command::new(&self.exe)
+        let mut phitpup = Command::new(&self.exe);
+        if matches!(self.target, Target::Resume) {
+            phitpup.env("PHITPUP_E2E_DROP_HOOK", "1");
+        }
+        let child = phitpup
             .env("PHITPUP_HOME", &self.home)
             .env("PHITPUP_DEBUG", "1")
             .env_remove("PHITPUP_LANG")
@@ -249,7 +270,7 @@ impl Run {
         // that is already open and stay running, or keep running itself;
         // Edge too.
         let title = match &self.target {
-            Target::Notepad | Target::Auto => {
+            Target::Notepad | Target::Auto | Target::Resume => {
                 let child = Command::new("notepad.exe")
                     .arg(file)
                     .stdin(Stdio::null())
@@ -312,6 +333,9 @@ impl Run {
         }
         if matches!(self.target, Target::NoField) {
             return self.nofield();
+        }
+        if matches!(self.target, Target::Resume) {
+            return self.resume_cases();
         }
         let cases: [(&str, Case); 10] = [
             ("Tab accepts the suggestion", |r| {
@@ -679,7 +703,8 @@ impl Run {
             .map(|c| c.to_uppercase().chain(chars).collect())
             .unwrap_or_default();
         if got == want
-            || !matches!(self.target, Target::Notepad | Target::Auto) && got == capitalised
+            || !matches!(self.target, Target::Notepad | Target::Auto | Target::Resume)
+                && got == capitalised
         {
             Ok(())
         } else {
@@ -775,7 +800,7 @@ impl Run {
             if front(hwnd).is_ok() {
                 tap(b'A' as u16, &[VK_CONTROL]);
                 tap(VK_DELETE, &[]);
-                if matches!(self.target, Target::Notepad | Target::Auto) {
+                if matches!(self.target, Target::Notepad | Target::Auto | Target::Resume) {
                     tap(b'S' as u16, &[VK_CONTROL]);
                     pause(300);
                 }
