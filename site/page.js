@@ -4,9 +4,10 @@
 "use strict";
 
 (function () {
-  let lang = "th";
+  // Same rule as the home page: the saved choice, else the browser's language.
+  let lang = navigator.language.toLowerCase().startsWith("th") ? "th" : "en";
   try {
-    lang = localStorage.getItem("lang") || "th";
+    lang = localStorage.getItem("lang") || lang;
   } catch {}
   const button = document.getElementById("lang");
   function set(next) {
