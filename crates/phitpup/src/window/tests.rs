@@ -16,7 +16,7 @@ fn groups_digits() {
 }
 
 /// A window that is never shown, with each page's interesting state.
-fn test_win(page: Page, dpi: u32, dark: bool, scroll: f32) -> Win {
+pub(super) fn test_win(page: Page, dpi: u32, dark: bool, scroll: f32) -> Win {
     let words = page == Page::Words;
     Win {
         hwnd: std::ptr::null_mut(),
@@ -187,7 +187,7 @@ fn window_preview() {
 }
 
 /// 24-bit bottom-up BMP.
-fn write_bmp(path: &std::path::Path, px: &[u32], w: i32, h: i32) {
+pub(super) fn write_bmp(path: &std::path::Path, px: &[u32], w: i32, h: i32) {
     let row = (w * 3 + 3) / 4 * 4;
     let size = 54 + row as usize * h as usize;
     let mut out = Vec::with_capacity(size);

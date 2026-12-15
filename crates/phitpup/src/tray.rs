@@ -15,7 +15,6 @@ use windows_sys::Win32::Graphics::Gdi::{
     DeleteObject,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, GetSystemMetricsForDpi};
 use windows_sys::Win32::UI::Shell::{
     NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY,
     NOTIFYICONDATAW, Shell_NotifyIconW,
@@ -25,9 +24,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DestroyIcon, DestroyMenu, DispatchMessageW, GetCursorPos, GetMessageW, HICON,
     ICONINFO, MB_ICONWARNING, MB_OK, MF_BYCOMMAND, MF_CHECKED, MF_SEPARATOR, MF_STRING, MSG,
     MessageBoxW, PostMessageW, PostThreadMessageW, RegisterClassExW, RegisterWindowMessageW,
-    SM_CXSMICON, SetForegroundWindow, SetMenuDefaultItem, SetTimer, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    TrackPopupMenu, TranslateMessage, WM_APP, WM_CONTEXTMENU, WM_ENDSESSION, WM_LBUTTONUP, WM_NULL,
-    WM_QUIT, WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW,
+    SetForegroundWindow, SetMenuDefaultItem, SetTimer, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    TrackPopupMenu, TranslateMessage, WM_APP, WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_DPICHANGED,
+    WM_ENDSESSION, WM_LBUTTONUP, WM_NULL, WM_QUIT, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_TIMER,
+    WNDCLASSEXW,
 };
 
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -266,7 +266,7 @@ fn update_icon(action: u32) -> bool {
     };
     // SAFETY: nid is fully initialised; the shell copies the icon.
     let ok = unsafe {
-        let ok = Shell_NotifyIconW(action, &nid) != 0;
+        let ok = crate::dpi::tray_shown(Shell_NotifyIconW(action, &nid) != 0);
         DestroyIcon(nid.hIcon);
         ok
     };
@@ -395,7 +395,7 @@ fn draw_icon(tone: Tone) -> HICON {
     // SAFETY: plain queries; the DIB holds size*size pixels and both bitmaps
     // are deleted once the icon has copied them.
     unsafe {
-        let size = GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()).max(16);
+        let size = crate::dpi::tray_size();
         let rgba = icon::render(size as u32, tone);
         let mut bmi: BITMAPINFO = std::mem::zeroed();
         bmi.bmiHeader = BITMAPINFOHEADER {
@@ -627,13 +627,18 @@ unsafe extern "system" fn window_proc(
             }
             0
         }
+        WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE if crate::dpi::tray_changed() => {
+            update_icon(NIM_MODIFY);
+            0
+        }
         WM_TIMER if wparam == REMIND_TIMER => {
             remind_if_due();
             0
         }
         WM_TIMER if wparam == RELOAD_TIMER => {
-            if !ICON_ADDED.load(Ordering::Relaxed) {
-                update_icon(NIM_ADD);
+            // Not in yet (adds it), or the taskbar's scale changed.
+            if !ICON_ADDED.load(Ordering::Relaxed) || crate::dpi::tray_changed() {
+                update_icon(NIM_MODIFY);
             }
             reload_if_changed();
             crate::switch_key::refresh();

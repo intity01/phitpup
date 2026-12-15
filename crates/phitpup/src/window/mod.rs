@@ -18,6 +18,8 @@ mod pages;
 mod pixels;
 mod render;
 #[cfg(test)]
+mod shots;
+#[cfg(test)]
 mod tests;
 mod theme;
 
@@ -30,20 +32,18 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{
-    AdjustWindowRectExForDpi, GetDpiForMonitor, GetDpiForSystem, GetDpiForWindow,
-    GetSystemMetricsForDpi, MDT_EFFECTIVE_DPI,
+    AdjustWindowRectExForDpi, GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetCaretBlinkTime, GetCursorPos, HICON,
-    HTCLIENT, IDC_ARROW, IDC_IBEAM, IMAGE_ICON, IsIconic, KillTimer, LoadCursorW, LoadIconW,
-    LoadImageW, RegisterClassExW, SM_CXSMICON, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER,
-    SetCursor, SetForegroundWindow, SetTimer, SetWindowPos, SetWindowTextW, ShowWindow, WM_CHAR,
-    WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE,
-    WM_MOUSEWHEEL, WM_PAINT, WM_SETCURSOR, WM_SETTINGCHANGE, WM_SYSCHAR, WM_SYSKEYDOWN,
-    WM_SYSKEYUP, WM_TIMER, WNDCLASSEXW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetCaretBlinkTime, GetCursorPos, HTCLIENT,
+    IDC_ARROW, IDC_IBEAM, IsIconic, KillTimer, LoadCursorW, LoadIconW, RegisterClassExW,
+    SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SetCursor, SetForegroundWindow, SetTimer,
+    SetWindowPos, SetWindowTextW, ShowWindow, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED,
+    WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SETCURSOR,
+    WM_SETTINGCHANGE, WM_SYSCHAR, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WNDCLASSEXW,
 };
 
 use crate::bubble;
@@ -246,20 +246,11 @@ fn open_on(page: Page) {
         let instance = GetModuleHandleW(std::ptr::null());
         let class = wide("PhitPupSettings");
         let icon = LoadIconW(instance, 1 as _);
-        let small = LoadImageW(
-            instance,
-            1 as _,
-            IMAGE_ICON,
-            GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()),
-            GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()),
-            0,
-        ) as HICON;
         let wc = WNDCLASSEXW {
             cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(window_proc),
             hInstance: instance,
             hIcon: icon,
-            hIconSm: small,
             hCursor: LoadCursorW(std::ptr::null_mut(), IDC_ARROW),
             lpszClassName: class.as_ptr(),
             ..std::mem::zeroed()
@@ -307,6 +298,8 @@ fn open_on(page: Page) {
             return;
         }
         let dpi = GetDpiForWindow(hwnd).max(96);
+        // The icons for this screen's scale, not the ones at sign-in.
+        crate::dpi::set_icons(hwnd, dpi);
         let dark = bubble::dark_theme();
         WIN.with_borrow_mut(|w| {
             *w = Some(Win {
@@ -441,6 +434,8 @@ unsafe extern "system" fn window_proc(
                 w.dpi = dpi.max(96);
                 w.fonts = Fonts::new(w.dpi);
             });
+            // SAFETY: our window; its icons are set only by set_icons.
+            unsafe { crate::dpi::set_icons(hwnd, dpi.max(96)) };
             // SAFETY: Windows passes the suggested rectangle in lparam.
             unsafe {
                 let r = &*(lparam as *const RECT);
@@ -471,6 +466,8 @@ unsafe extern "system" fn window_proc(
             0
         }
         WM_DESTROY => {
+            // SAFETY: as above.
+            unsafe { crate::dpi::set_icons(hwnd, 0) };
             // SAFETY: our own timer.
             unsafe { KillTimer(hwnd, BLINK) };
             WIN.with(|w| {

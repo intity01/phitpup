@@ -45,6 +45,8 @@ mod context;
 #[cfg(windows)]
 mod crash;
 #[cfg(windows)]
+mod dpi;
+#[cfg(windows)]
 mod edit;
 #[cfg(windows)]
 mod fonts;
@@ -111,9 +113,6 @@ mod app {
     use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::System::Threading::{CreateMutexW, GetCurrentThreadId};
-    use windows_sys::Win32::UI::HiDpi::{
-        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
-    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DispatchMessageW, GetForegroundWindow, GetMessageW, HWND_MESSAGE,
         MB_ICONERROR, MB_ICONINFORMATION, MB_OK, MSG, MessageBoxW, PM_NOREMOVE, PeekMessageW,
@@ -185,6 +184,10 @@ mod app {
             // SAFETY: plain call; fails harmlessly if there is none.
             unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
         }
+        // The manifest has done it already; this logs it, or does it for a
+        // build without one, before any window (even the "already running"
+        // note). Each surface then sizes itself per monitor.
+        crate::dpi::make_aware();
         // One copy per sign-in; two would both catch every key. The handle
         // stays open for the life of the process.
         // SAFETY: plain named-mutex creation.
@@ -207,8 +210,6 @@ mod app {
                 return Ok(());
             }
         }
-        // SAFETY: plain process setting; the bubble then sizes itself per monitor.
-        unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         // The first run, or the one Setup starts when it finishes (when an
         // update restarts PhitPup quietly, it does not pass this): open the
         // window on how PhitPup is used, so it does not just vanish into

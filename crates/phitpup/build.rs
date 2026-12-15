@@ -2,7 +2,8 @@
 //! "start with Windows" list show it. The icon is drawn by
 //! `phitpup_core::icon` and written as a compiled resource (`.res`), which
 //! MSVC's linker accepts directly; no resource compiler is needed. The same
-//! file carries the version details Explorer shows under Properties.
+//! file carries the version details Explorer shows under Properties. The
+//! exe's manifest (`phitpup.manifest`) makes it per-monitor DPI aware.
 //!
 //! It also records when the exe was built (`PHITPUP_BUILT`, Unix seconds),
 //! for the update reminder.
@@ -43,4 +44,13 @@ fn main() {
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("phitpup.res");
     std::fs::write(&out, res(&images(Tone::Active), Some(&info))).expect("write phitpup.res");
     println!("cargo:rustc-link-arg-bins={}", out.display());
+    // The manifest: per-monitor DPI aware (v2) before any code runs.
+    println!("cargo:rerun-if-changed=phitpup.manifest");
+    let manifest = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap())
+        .join("phitpup.manifest");
+    println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
+    println!(
+        "cargo:rustc-link-arg-bins=/MANIFESTINPUT:{}",
+        manifest.display()
+    );
 }

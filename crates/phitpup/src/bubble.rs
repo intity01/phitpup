@@ -27,12 +27,11 @@ use windows_sys::Win32::Foundation::{
     ERROR_SUCCESS, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    AC_SRC_ALPHA, AC_SRC_OVER, ANTIALIASED_QUALITY, BI_RGB, BITMAPINFO, BITMAPINFOHEADER,
-    BLENDFUNCTION, ClientToScreen, CreateCompatibleDC, CreateDIBSection, CreateFontW,
-    DEFAULT_CHARSET, DIB_RGB_COLORS, DeleteDC, DeleteObject, FW_SEMIBOLD, GdiFlush,
-    GetMonitorInfoW, GetTextExtentPoint32W, HBITMAP, HDC, HFONT, MONITOR_DEFAULTTONEAREST,
-    MONITORINFO, MonitorFromPoint, ScreenToClient, SelectObject, SetBkMode, SetTextColor,
-    TRANSPARENT, TextOutW,
+    AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
+    CLEARTYPE_QUALITY, ClientToScreen, CreateCompatibleDC, CreateDIBSection, CreateFontW,
+    DEFAULT_CHARSET, DIB_RGB_COLORS, DeleteDC, DeleteObject, FW_SEMIBOLD, GetMonitorInfoW,
+    GetTextExtentPoint32W, HBITMAP, HDC, HFONT, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+    MonitorFromPoint, ScreenToClient, SelectObject,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
@@ -161,25 +160,25 @@ pub fn under(x: i32, y: i32) -> bool {
 
 /// What the bubble shows; a change means drawing it again.
 #[derive(Clone, PartialEq)]
-struct Look {
-    word: String,
+pub(crate) struct Look {
+    pub(crate) word: String,
     /// TH or EN: the layout the fix is in; or สะกด for a spelling fix.
-    badge: &'static str,
+    pub(crate) badge: &'static str,
     /// The accept key's label.
-    hint: String,
+    pub(crate) hint: String,
     /// The label of the button that keeps the word as typed.
-    keep: &'static str,
-    dpi: u32,
-    dark: bool,
+    pub(crate) keep: &'static str,
+    pub(crate) dpi: u32,
+    pub(crate) dark: bool,
 }
 
 /// A drawn bubble: premultiplied BGRA pixels plus where the card sits.
-struct Image {
-    w: i32,
-    h: i32,
-    px: Vec<u32>,
+pub(crate) struct Image {
+    pub(crate) w: i32,
+    pub(crate) h: i32,
+    pub(crate) px: Vec<u32>,
     /// The card inside the bitmap (the rest is shadow).
-    card: RECT,
+    pub(crate) card: RECT,
     /// The "keep as typed" button, in the same pixels.
     keep: RECT,
 }
@@ -659,7 +658,9 @@ fn font(face: &str, pt: i32, weight: u32, dpi: u32) -> HFONT {
     // SAFETY: plain font creation; the face name is NUL-terminated.
     unsafe {
         CreateFontW(
-            -(pt * dpi as i32 / 72),
+            // The 100 % height in whole pixels, scaled, so that every
+            // scale is the 100 % size times the scale.
+            -((pt * 96 / 72) as f32 * dpi as f32 / 96.0).round() as i32,
             0,
             0,
             0,
@@ -670,7 +671,7 @@ fn font(face: &str, pt: i32, weight: u32, dpi: u32) -> HFONT {
             DEFAULT_CHARSET.into(),
             0,
             0,
-            ANTIALIASED_QUALITY.into(),
+            CLEARTYPE_QUALITY.into(),
             0,
             face.as_ptr(),
         )
@@ -707,6 +708,12 @@ impl Box2 {
     }
 }
 
+/// As a GDI COLORREF (0x00BBGGRR).
+fn rgb(c: Rgb) -> u32 {
+    let to8 = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+    to8(c[0]) | to8(c[1]) << 8 | to8(c[2]) << 16
+}
+
 fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     [
         a[0] + (b[0] - a[0]) * t,
@@ -720,8 +727,12 @@ fn coverage(d: f32) -> f32 {
     (0.5 - d).clamp(0.0, 1.0)
 }
 
+// The last `render` before its text, for the DPI pictures' checks.
+#[cfg(test)]
+thread_local!(pub(crate) static LAST_PLAIN: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) });
+
 /// Draws the bubble for `look`.
-fn render(look: &Look) -> Image {
+pub(crate) fn render(look: &Look) -> Image {
     let s = look.dpi as f32 / 96.0;
     let px = |v: f32| (v * s).round() as i32;
     let pal = if look.dark { &DARK } else { &LIGHT };
@@ -730,13 +741,15 @@ fn render(look: &Look) -> Image {
     let hint = wide(&look.hint);
     let keep = wide(look.keep);
 
-    // SAFETY: GDI objects are created, selected, restored and deleted here;
-    // the mask DIB holds w*h pixels and is read only after GdiFlush.
+    // SAFETY: GDI objects are created, selected, restored and deleted here
+    // (the DC's own font is put back before ours are deleted; the text's
+    // DIB is made and freed in `dpi::ink_text`).
     unsafe {
         let dc = CreateCompatibleDC(std::ptr::null_mut());
         fonts::load();
         let big = font(fonts::PEN, WORD_PT, FW_SEMIBOLD, look.dpi);
         let small = font(fonts::SANS_MEDIUM, SMALL_PT, 500, look.dpi);
+        let first = SelectObject(dc, big);
         let measure = |f: HFONT, t: &[u16]| {
             let mut size = SIZE { cx: 0, cy: 0 };
             SelectObject(dc, f);
@@ -768,49 +781,6 @@ fn render(look: &Look) -> Image {
             key_w,
             key_h,
         );
-
-        // Text as white-on-black coverage.
-        let (mask_bmp, mask) = dib(dc, w, h);
-        let old = SelectObject(dc, mask_bmp);
-        SetBkMode(dc, TRANSPARENT as i32);
-        SetTextColor(dc, 0x00FF_FFFF);
-        SelectObject(dc, big);
-        TextOutW(
-            dc,
-            word_x,
-            mid - ws.cy / 2,
-            word.as_ptr(),
-            word.len() as i32,
-        );
-        SelectObject(dc, small);
-        TextOutW(
-            dc,
-            badge_box.l as i32 + (badge_w - bs.cx) / 2,
-            badge_box.t as i32 + (badge_h - bs.cy) / 2,
-            badge.as_ptr(),
-            badge.len() as i32,
-        );
-        TextOutW(
-            dc,
-            key_box.l as i32 + (key_w - hs.cx) / 2,
-            key_box.t as i32 + (key_h - hs.cy) / 2,
-            hint.as_ptr(),
-            hint.len() as i32,
-        );
-        TextOutW(
-            dc,
-            keep_box.l as i32 + (keep_w - ks.cx) / 2,
-            keep_box.t as i32 + (key_h - ks.cy) / 2,
-            keep.as_ptr(),
-            keep.len() as i32,
-        );
-        GdiFlush();
-        let mask = std::slice::from_raw_parts(mask, (w * h) as usize).to_vec();
-        SelectObject(dc, old);
-        DeleteObject(mask_bmp);
-        DeleteObject(big);
-        DeleteObject(small);
-        DeleteDC(dc);
 
         let radius = RADIUS * s;
         let blur = 12.0 * s;
@@ -844,18 +814,8 @@ fn render(look: &Look) -> Image {
                 // The keep button: an outline, so it reads as a button and
                 // not as another key to press.
                 let dk = keep_box.distance(fx, fy, 4.0 * s);
-                let in_keep = coverage(dk);
                 let keep_ring = (1.0 - (dk + 0.5).abs()).clamp(0.0, 1.0);
                 c = mix(c, pal.hint, keep_ring * 0.6);
-                let ink = (mask[i] & 0xFF) as f32 / 255.0;
-                let ink_color = if in_badge > 0.5 {
-                    pal.on_accent
-                } else if in_key > 0.5 || in_keep > 0.5 {
-                    pal.hint
-                } else {
-                    pal.text
-                };
-                c = mix(c, ink_color, ink);
 
                 // Card over its shadow, premultiplied.
                 let a = body + shade * (1.0 - body);
@@ -866,6 +826,30 @@ fn render(look: &Look) -> Image {
                     | to8(a) << 24;
             }
         }
+        #[cfg(test)]
+        LAST_PLAIN.set(out.clone());
+        let at = |b: Box2, bw: i32, bh: i32, t: SIZE| {
+            (b.l as i32 + (bw - t.cx) / 2, b.t as i32 + (bh - t.cy) / 2)
+        };
+        let (bx, by) = at(badge_box, badge_w, badge_h, bs);
+        let (hx, hy) = at(key_box, key_w, key_h, hs);
+        let (kx, ky) = at(keep_box, keep_w, key_h, ks);
+        crate::dpi::ink_text(
+            dc,
+            &mut out,
+            w,
+            h,
+            &[
+                (big, word_x, mid - ws.cy / 2, &word, rgb(pal.text)),
+                (small, bx, by, &badge, rgb(pal.on_accent)),
+                (small, hx, hy, &hint, rgb(pal.hint)),
+                (small, kx, ky, &keep, rgb(pal.hint)),
+            ],
+        );
+        SelectObject(dc, first);
+        DeleteObject(big);
+        DeleteObject(small);
+        DeleteDC(dc);
         Image {
             w,
             h,
@@ -965,35 +949,22 @@ pub(crate) fn render_stamp(text: &str, dpi: u32, dark: bool) -> (i32, i32, Vec<u
     let pal = if dark { &DARK } else { &LIGHT };
     let label = wide(text);
     // SAFETY: as in `render`: GDI objects are created, selected, restored
-    // and deleted here; the mask is read only after GdiFlush.
+    // and deleted here.
     unsafe {
         let dc = CreateCompatibleDC(std::ptr::null_mut());
         fonts::load();
-        let f = font(fonts::SANS_MEDIUM, 9, FW_SEMIBOLD, dpi);
-        SelectObject(dc, f);
+        // The Medium face at its own weight: asking it for 600 makes GDI
+        // draw Thai with the wrong glyphs, here and in later bubbles.
+        let f = font(fonts::SANS_MEDIUM, 9, 500, dpi);
+        let first = SelectObject(dc, f);
         let mut ts = SIZE { cx: 0, cy: 0 };
         GetTextExtentPoint32W(dc, label.as_ptr(), label.len() as i32, &mut ts);
         let m = px(10.0);
-        let (pill_w, pill_h) = (ts.cx + px(14.0), ts.cy + px(6.0));
+        // 25 px tall at 100 % (the text's 19 px line + 6), scaled as a
+        // whole so the pill grows in step with the screen; never shorter
+        // than the text's line.
+        let (pill_w, pill_h) = (ts.cx + px(14.0), px(25.0).max(ts.cy + px(2.0)));
         let (w, h) = (pill_w + 2 * m, pill_h + 2 * m);
-        let (mask_bmp, mask) = dib(dc, w, h);
-        let old = SelectObject(dc, mask_bmp);
-        SetBkMode(dc, TRANSPARENT as i32);
-        SetTextColor(dc, 0x00FF_FFFF);
-        TextOutW(
-            dc,
-            m + (pill_w - ts.cx) / 2,
-            m + (pill_h - ts.cy) / 2,
-            label.as_ptr(),
-            label.len() as i32,
-        );
-        GdiFlush();
-        let mask = std::slice::from_raw_parts(mask, (w * h) as usize).to_vec();
-        SelectObject(dc, old);
-        DeleteObject(mask_bmp);
-        DeleteObject(f);
-        DeleteDC(dc);
-
         let pill = Box2::new(m, m, pill_w, pill_h);
         let radius = pill_h as f32 / 2.0;
         let (blur, drop) = (8.0 * s, 2.0 * s);
@@ -1013,8 +984,7 @@ pub(crate) fn render_stamp(text: &str, dpi: u32, dark: bool) -> (i32, i32, Vec<u
                 if body <= 0.0 && shade <= 0.0 {
                     continue;
                 }
-                let ink = (mask[i] & 0xFF) as f32 / 255.0;
-                let c = mix(pal.accent, pal.on_accent, ink);
+                let c = pal.accent;
                 let a = body + shade * (1.0 - body);
                 let to8 = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
                 out[i] = to8(c[2] * body)
@@ -1023,6 +993,11 @@ pub(crate) fn render_stamp(text: &str, dpi: u32, dark: bool) -> (i32, i32, Vec<u
                     | to8(a) << 24;
             }
         }
+        let (x, y) = (m + (pill_w - ts.cx) / 2, m + (pill_h - ts.cy) / 2);
+        crate::dpi::ink_text(dc, &mut out, w, h, &[(f, x, y, &label, rgb(pal.on_accent))]);
+        SelectObject(dc, first);
+        DeleteObject(f);
+        DeleteDC(dc);
         let card = RECT {
             left: m,
             top: m,

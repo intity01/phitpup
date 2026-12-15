@@ -45,7 +45,12 @@ pub(in crate::window) fn editors(c: &Config) -> Vec<String> {
         if o.as_ref().is_none_or(|(at, _)| at.elapsed().as_secs() >= 2) {
             *o = Some((
                 std::time::Instant::now(),
-                crate::context::quiet_programs_open(),
+                // Tests draw the same page whatever is open on the machine.
+                if cfg!(test) {
+                    Vec::new()
+                } else {
+                    crate::context::quiet_programs_open()
+                },
             ));
         }
         o.as_ref().unwrap().1.clone()

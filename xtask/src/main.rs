@@ -12,6 +12,10 @@
 //! presses (see `e2e.rs`); `cargo xtask soak` leaves it running for hours
 //! under use and looks for crashes and leaks (see `e2e/soak.rs`).
 //!
+//! `cargo xtask dpi-shots` draws every PhitPup surface at six screen scales
+//! into `tasks/TC-DPI.evidence/shots/` and the settings window preview into
+//! `tasks/TC-DPI.evidence/preview/` (see `crates/phitpup/src/window/shots.rs`).
+//!
 //! `cargo xtask installer-art` draws the installer's side and corner images
 //! (red pen on ruled paper, as in the app) into `target/installer-art/`, where
 //! `installer/phitpup.iss` picks them up. They are not committed.
@@ -62,6 +66,7 @@ fn main() {
         Some("english-words") => train::english_words(&root()),
         Some("icons") => icons(),
         Some("installer-art") => installer_art(),
+        Some("dpi-shots") => dpi_shots(),
         Some("msix") => msix(&args[1..]),
         #[cfg(windows)]
         Some("e2e") => e2e::run(&root(), &args[1..]),
@@ -78,10 +83,45 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "usage: cargo xtask <gen-layouts | fetch-corpus | train-model | english-words | eval-detector | icons | installer-art | msix | e2e | soak>"
+                "usage: cargo xtask <gen-layouts | fetch-corpus | train-model | english-words | eval-detector | icons | installer-art | dpi-shots | msix | e2e | soak>"
             );
             std::process::exit(2);
         }
+    }
+}
+
+/// Runs the two ignored drawing tests with their output folders set.
+fn dpi_shots() {
+    let evidence = root().join("tasks").join("TC-DPI.evidence");
+    for (test, folder, var) in [
+        ("window::shots::dpi_shots", "shots", "PHITPUP_SHOTS_DIR"),
+        (
+            "window::tests::window_preview",
+            "preview",
+            "PHITPUP_PREVIEW_DIR",
+        ),
+    ] {
+        let dir = evidence.join(folder);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create the pictures folder");
+        let status = std::process::Command::new("cargo")
+            .args([
+                "test",
+                "--release",
+                "-p",
+                "phitpup",
+                "--",
+                "--ignored",
+                "--exact",
+                test,
+            ])
+            .env(var, &dir)
+            .current_dir(root())
+            .status()
+            .expect("run cargo test");
+        assert!(status.success(), "{test} failed");
+        let n = std::fs::read_dir(&dir).map_or(0, |d| d.count());
+        println!("{n} files in {}", dir.display());
     }
 }
 

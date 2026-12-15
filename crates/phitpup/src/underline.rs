@@ -156,21 +156,22 @@ pub fn hide() {
     });
 }
 
-struct Image {
+pub(crate) struct Image {
     /// Top-left on screen.
     at: POINT,
-    w: i32,
-    h: i32,
+    pub(crate) w: i32,
+    pub(crate) h: i32,
     /// Premultiplied BGRA, top-down.
-    px: Vec<u32>,
+    pub(crate) px: Vec<u32>,
 }
 
 /// A wave just under the bottom of each rectangle, in the red pen.
-fn render(rects: &[RECT], scale: f32, dark: bool) -> Image {
+pub(crate) fn render(rects: &[RECT], scale: f32, dark: bool) -> Image {
     let amp = AMPLITUDE * scale;
     let len = WAVELENGTH * scale;
     let half = THICKNESS * scale / 2.0;
-    let band = (2.0 * (amp + half) + 2.0).ceil() as i32;
+    // A pixel of room each side, scaled like the rest.
+    let band = (2.0 * (amp + half + scale)).ceil() as i32;
     let left = rects.iter().map(|r| r.left).min().unwrap_or(0);
     let right = rects.iter().map(|r| r.right).max().unwrap_or(0);
     let top = rects.iter().map(|r| r.bottom).min().unwrap_or(0);
