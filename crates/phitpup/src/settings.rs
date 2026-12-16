@@ -14,6 +14,7 @@ use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 use crate::store::Startup;
+use crate::wide::wide;
 use crate::{APP, hook};
 
 mod notes;
@@ -23,7 +24,6 @@ pub use notes::{
     CHANGES, RELEASES, count_fix, last_crash_seen, last_reminder, last_version, review_asked,
     set_last_crash_seen, set_last_reminder, set_last_version, set_review_asked, words_fixed,
 };
-use startup::*;
 pub use startup::{starts_with_windows, startup, toggle_start_with_windows};
 
 /// The settings file. `PHITPUP_HOME` puts it, and the files kept beside it,
@@ -222,6 +222,7 @@ pub fn open_file() {
 
 #[cfg(test)]
 mod tests {
+    use super::startup::read_value;
     use super::*;
 
     #[test]

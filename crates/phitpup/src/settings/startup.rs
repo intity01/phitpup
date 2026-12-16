@@ -8,10 +8,6 @@ const APPROVED_KEY: &str =
     r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 const RUN_VALUE: &str = "PhitPup";
 
-pub(super) fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain([0]).collect()
-}
-
 /// A value under HKCU, or None if it is not there.
 pub(super) fn read_value(key: &str, name: &str) -> Option<Vec<u8>> {
     let (key, name) = (wide(key), wide(name));

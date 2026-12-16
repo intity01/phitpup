@@ -14,9 +14,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use super::pages::{config as load_config, edit, editors, programs};
 use super::render::invalidate;
-use super::theme::{H, MAX_WORD, R, wide};
+use super::theme::{H, MAX_WORD, R};
 use super::{Hit, Page, Which, relabel, with};
 use crate::i18n::t;
+use crate::wide::wide;
 use crate::{clipboard, context, settings, tray, update};
 
 pub(super) fn click(hwnd: HWND, hit: Option<Hit>) {

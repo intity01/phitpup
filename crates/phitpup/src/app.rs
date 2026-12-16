@@ -18,6 +18,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     TranslateMessage, WM_APP,
 };
 
+use crate::wide::wide;
 use crate::{bubble, clipboard, context, edit, hook, inject, layout, power, settings, tray};
 
 mod fix;
@@ -59,10 +60,6 @@ impl App {
     pub fn mode(&self) -> Mode {
         self.config.lock().unwrap().mode
     }
-}
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain([0]).collect()
 }
 
 pub fn alert(text: &str) {

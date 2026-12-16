@@ -79,6 +79,8 @@ mod underline;
 #[cfg(windows)]
 mod update;
 #[cfg(windows)]
+mod wide;
+#[cfg(windows)]
 mod window;
 
 #[cfg(windows)]

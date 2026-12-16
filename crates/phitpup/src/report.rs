@@ -12,6 +12,7 @@ use windows_sys::Win32::System::Registry::{
     HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
 };
 
+use crate::wide::wide;
 use crate::{APP, clipboard, i18n, settings, update};
 
 const NEW_ISSUE: &str = "https://github.com/intity01/phitpup/issues/new";
@@ -25,10 +26,6 @@ pub fn copy_and_open(owner: HWND) {
         COPIED.store(true, Ordering::Relaxed);
     }
     settings::open(NEW_ISSUE);
-}
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain([0]).collect()
 }
 
 fn windows_value(name: &str) -> Option<String> {

@@ -35,6 +35,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::i18n::t;
+use crate::wide::wide;
 use crate::{APP, hook, settings, window};
 
 mod menu;
@@ -80,10 +81,6 @@ const CMD_AUTO: usize = 4;
 const CMD_STARTUP: usize = 5;
 const CMD_SETTINGS: usize = 6;
 const CMD_QUIT: usize = 7;
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain([0]).collect()
-}
 
 struct Tray {
     hwnd: HWND,

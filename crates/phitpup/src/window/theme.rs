@@ -14,6 +14,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use crate::fonts;
 use crate::i18n::thai;
+use crate::wide::wide;
 
 // Layout at 96 DPI.
 pub(super) const W: f32 = 860.0;
@@ -385,8 +386,4 @@ pub(super) fn theme_frame(hwnd: HWND, dark: bool) {
 pub(super) fn colorref(c: Rgb) -> u32 {
     let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
     b(c[0]) | b(c[1]) << 8 | b(c[2]) << 16
-}
-
-pub(super) fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain([0]).collect()
 }

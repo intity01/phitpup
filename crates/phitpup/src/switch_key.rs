@@ -22,6 +22,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SPI_SETLANGTOGGLE, SPIF_SENDCHANGE, SystemParametersInfoW,
 };
 
+use crate::wide::wide;
+
 const KEY: &str = r"Keyboard Layout\Toggle";
 const LANGUAGE: &str = "Language Hotkey";
 const LEGACY: &str = "Hotkey";
@@ -34,10 +36,6 @@ const ALT_SHIFT: &str = "1";
 static GRAVE_ON: AtomicBool = AtomicBool::new(false);
 /// What switched the language before PhitPup set ~, to put back.
 static BEFORE: Mutex<Option<String>> = Mutex::new(None);
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain([0]).collect()
-}
 
 fn read(name: &str) -> Option<String> {
     read_at(KEY, name)

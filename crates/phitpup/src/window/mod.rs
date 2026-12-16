@@ -51,7 +51,9 @@ use crate::i18n::t;
 use input::{char_typed, click, key_down, mouse_at};
 pub use pages::about::group_digits;
 use render::{invalidate, paint};
-use theme::{BLINK, Fonts, H, R, STYLE, W, WM_MOUSELEAVE, theme_frame, wide};
+use theme::{BLINK, Fonts, H, R, STYLE, W, WM_MOUSELEAVE, theme_frame};
+
+use crate::wide::wide;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Page {
