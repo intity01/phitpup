@@ -34,8 +34,6 @@ pub enum Lang {
 }
 
 impl Lang {
-    pub const ALL: [Lang; 2] = [Lang::Thai, Lang::English];
-
     /// Symbols: boundary, the letters, then one bucket for everything else.
     pub fn alphabet_size(self) -> usize {
         match self {
