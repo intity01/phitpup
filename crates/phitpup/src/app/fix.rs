@@ -1,0 +1,218 @@
+//! What the worker does on a key: fix the last word, check a word as it is typed, accept or convert a selection.
+
+use super::*;
+
+/// `tapped`: asked for by tapping Shift twice, not by the hotkey.
+pub(super) fn fix(owner: HWND, tapped: bool) {
+    let app = APP.get().unwrap();
+    if layout::foreground_is_elevated() {
+        debug!("hotkey: the window in front runs as administrator; Windows blocks typing into it");
+    }
+    let edit = app.fixer.lock().unwrap().hotkey(&app.detector);
+    hook::learn(app); // an undo right after a fix
+    match edit {
+        Some(e) => {
+            debug!(
+                "hotkey: erase {} chars, type {} chars, switch to {:?}",
+                e.delete,
+                e.insert.chars().count(),
+                e.switch_to
+            );
+            inject::replace(e.delete, &e.insert);
+            switch_to(e.switch_to);
+            settings::count_fix();
+        }
+        None => {
+            debug!("hotkey: nothing typed since the caret moved; trying the selection");
+            // Nothing to fix: Shift+Backspace behaves like Backspace.
+            let backspace = app.config.lock().unwrap().hotkey.vk == VK_BACK && !tapped;
+            if !convert_selection(owner) && !fix_at_caret() && backspace {
+                debug!("hotkey: no selection either; sent a plain Backspace");
+                inject::backspace();
+            }
+        }
+    }
+}
+
+/// Typing started where the caret was put by a click or an arrow key.
+/// Asks the app what comes right before it (a plain edit box by window
+/// message, others through UI Automation): a letter of the same script
+/// means a piece is being typed into a word that was already there,
+/// which is not judged as a word. Apps that cannot say are treated as
+/// before.
+pub(super) fn probe() {
+    let app = APP.get().unwrap();
+    let plain = edit::Caret::focused().is_some();
+    if !plain && bubble::automation(|a| a.reads_text()) != Some(true) {
+        return;
+    }
+    // The key that woke us reaches the app after the hook returns, so
+    // the app may need a moment before its text ends with what we saw.
+    for _ in 0..4 {
+        std::thread::sleep(Duration::from_millis(25));
+        let (epoch, typed) = {
+            let f = app.fixer.lock().unwrap();
+            (f.epoch(), f.text())
+        };
+        if typed.is_empty() || typed.chars().count() > 30 {
+            return;
+        }
+        let before = if plain {
+            edit::Caret::focused().and_then(|c| c.char_before(&typed))
+        } else {
+            bubble::automation(|a| a.char_before(&typed)).flatten()
+        };
+        let Some(before) = before else {
+            continue;
+        };
+        let mut f = app.fixer.lock().unwrap();
+        if f.epoch() != epoch || !f.text().starts_with(&typed) {
+            return;
+        }
+        let piece = f.text_before(before);
+        drop(f);
+        if piece {
+            debug!("typing continues a word that was already there: not judged");
+            hook::recheck(app);
+        }
+        return;
+    }
+}
+
+/// The hotkey with nothing typed and nothing selected: if the caret
+/// was put in or right after a word typed in the wrong layout, fixes
+/// that word. Only a word the detector is sure about, so Shift+Backspace
+/// stays a plain Backspace everywhere else. Needs an app that says what
+/// text is around its caret: a plain edit box, or UI Automation.
+fn fix_at_caret() -> bool {
+    let app = APP.get().unwrap();
+    // SAFETY: plain query.
+    let fg = unsafe { GetForegroundWindow() };
+    if context::gate(app, fg) != context::Gate::On {
+        return false;
+    }
+    let plain = edit::Caret::focused().and_then(|c| c.word());
+    let found = match &plain {
+        Some(_) => None,
+        None => bubble::automation(|a| a.word_at_caret()).flatten(),
+    };
+    let Some(text) = (plain.as_ref().map(|w| &w.text)).or(found.as_ref().map(|w| &w.text)) else {
+        return false;
+    };
+    if app.config.lock().unwrap().leaves_alone(text) {
+        return false;
+    }
+    let Some(v) = app.detector.judge(text).filter(|v| v.flip) else {
+        debug!("hotkey: the word at the caret looks right as it is");
+        return false;
+    };
+    let selected = match (&plain, &found) {
+        (Some(w), _) => w.select(),
+        (None, Some(w)) => w.select(),
+        (None, None) => false,
+    };
+    if !selected {
+        return false;
+    }
+    debug!(
+        "hotkey: fixing the word at the caret ({} chars)",
+        v.converted.chars().count()
+    );
+    inject::replace(0, &v.converted);
+    switch_to(match v.direction {
+        Direction::ToThai => Lang::Thai,
+        Direction::ToEnglish => Lang::English,
+    });
+    settings::count_fix();
+    true
+}
+
+/// Types the fix taken; `on_its_own` when nobody pressed a key for it.
+pub(super) fn accept(on_its_own: bool) {
+    bubble::hide();
+    let app = APP.get().unwrap();
+    if let Some(e) = app.accepted.lock().unwrap().take() {
+        debug!(
+            "accepted: erase {} chars, type {} chars, switch to {:?}",
+            e.delete,
+            e.insert.chars().count(),
+            e.switch_to
+        );
+        inject::replace(e.delete, &e.insert);
+        switch_to(e.switch_to);
+        settings::count_fix();
+        if on_its_own {
+            crate::stamp::fixed(e.switch_to);
+        }
+    }
+}
+
+fn switch_to(lang: Lang) {
+    let app = APP.get().unwrap();
+    let hkl = match lang {
+        Lang::Thai => app.thai,
+        Lang::English => app.english,
+    };
+    if layout::lang_of(layout::foreground()) != Some(lang) {
+        crate::stamp::own_switch();
+        layout::activate(hkl);
+    }
+}
+
+/// Copies the selection, converts it and types the result over it.
+/// Returns false if nothing was selected.
+fn convert_selection(owner: HWND) -> bool {
+    let app = APP.get().unwrap();
+    let saved = clipboard::snapshot(owner);
+    let before = clipboard::sequence();
+    inject::release_shift();
+    inject::copy();
+    if !wait(Duration::from_millis(250), || {
+        clipboard::sequence() != before
+    }) {
+        return false;
+    }
+    let text = clipboard::text(owner);
+    clipboard::restore(owner, &saved);
+
+    let spelling = app.config.lock().unwrap().spelling;
+    let Some((direction, converted)) = text
+        .as_deref()
+        .and_then(|t| app.detector.selection_fix(t, spelling))
+    else {
+        debug!("selection: copied, but nothing in it to convert");
+        return true;
+    };
+    debug!(
+        "selection: typing {} chars over it",
+        converted.chars().count()
+    );
+    inject::replace(0, &converted);
+    settings::count_fix();
+    // Only respelled: the text kept its language, so does the keyboard.
+    if let Some(direction) = direction {
+        switch_to(match direction {
+            Direction::ToThai => Lang::Thai,
+            Direction::ToEnglish => Lang::English,
+        });
+    }
+    true
+}
+
+/// Polls `done` while still answering messages sent to this thread
+/// (clipboard notifications must not block other apps).
+fn wait(timeout: Duration, mut done: impl FnMut() -> bool) -> bool {
+    let start = Instant::now();
+    while start.elapsed() < timeout {
+        if done() {
+            return true;
+        }
+        // SAFETY: PM_NOREMOVE only runs pending sent messages.
+        unsafe {
+            let mut msg: MSG = std::mem::zeroed();
+            PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_NOREMOVE);
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    done()
+}
