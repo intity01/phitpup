@@ -25,7 +25,7 @@ pub(crate) unsafe fn dib(dc: HDC, w: i32, h: i32) -> (HBITMAP, *mut u32) {
 }
 
 fn font(face: &str, pt: i32, weight: u32, dpi: u32) -> HFONT {
-    let face: Vec<u16> = wide(face).into_iter().chain([0]).collect();
+    let face: Vec<u16> = utf16_units(face).into_iter().chain([0]).collect();
     // SAFETY: plain font creation; the face name is NUL-terminated.
     unsafe {
         CreateFontW(
@@ -107,10 +107,10 @@ pub(crate) fn render(look: &Look) -> Image {
     let s = look.dpi as f32 / 96.0;
     let px = |v: f32| (v * s).round() as i32;
     let pal = if look.dark { &DARK } else { &LIGHT };
-    let word = wide(&look.word);
-    let badge = wide(look.badge);
-    let hint = wide(&look.hint);
-    let keep = wide(look.keep);
+    let word = utf16_units(&look.word);
+    let badge = utf16_units(look.badge);
+    let hint = utf16_units(&look.hint);
+    let keep = utf16_units(look.keep);
 
     // SAFETY: GDI objects are created, selected, restored and deleted here
     // (the DC's own font is put back before ours are deleted; the text's
@@ -248,7 +248,7 @@ pub(crate) fn render_stamp(text: &str, dpi: u32, dark: bool) -> (i32, i32, Vec<u
     let s = dpi as f32 / 96.0;
     let px = |v: f32| (v * s).round() as i32;
     let pal = if dark { &DARK } else { &LIGHT };
-    let label = wide(text);
+    let label = utf16_units(text);
     // SAFETY: as in `render`: GDI objects are created, selected, restored
     // and deleted here.
     unsafe {

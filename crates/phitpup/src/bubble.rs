@@ -210,13 +210,16 @@ thread_local! {
     static AUTOMATION: Option<uia::Automation> = uia::Automation::new();
 }
 
-fn wide(s: &str) -> Vec<u16> {
+fn utf16_units(s: &str) -> Vec<u16> {
     s.encode_utf16().collect()
 }
 
 /// Creates the (hidden) bubble window. Call once, on the worker thread.
 pub fn create() {
-    let class: Vec<u16> = wide("PhitPupBubble").into_iter().chain([0]).collect();
+    let class: Vec<u16> = utf16_units("PhitPupBubble")
+        .into_iter()
+        .chain([0])
+        .collect();
     // SAFETY: the class name outlives both calls; window_proc is 'static.
     let (hwnd, dc) = unsafe {
         let instance = GetModuleHandleW(std::ptr::null());
