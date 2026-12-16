@@ -85,19 +85,6 @@ fn rgb(c: Rgb) -> u32 {
     to8(c[0]) | to8(c[1]) << 8 | to8(c[2]) << 16
 }
 
-fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
-    [
-        a[0] + (b[0] - a[0]) * t,
-        a[1] + (b[1] - a[1]) * t,
-        a[2] + (b[2] - a[2]) * t,
-    ]
-}
-
-/// Coverage of a shape at signed distance `d`, anti-aliased over a pixel.
-fn coverage(d: f32) -> f32 {
-    (0.5 - d).clamp(0.0, 1.0)
-}
-
 // The last `render` before its text, for the DPI pictures' checks.
 #[cfg(test)]
 thread_local!(pub(crate) static LAST_PLAIN: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) });

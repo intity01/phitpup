@@ -2,16 +2,6 @@
 
 use super::*;
 
-pub(super) type Rgb = [f32; 3];
-
-pub(super) const fn hex(v: u32) -> Rgb {
-    [
-        ((v >> 16) & 0xFF) as f32 / 255.0,
-        ((v >> 8) & 0xFF) as f32 / 255.0,
-        (v & 0xFF) as f32 / 255.0,
-    ]
-}
-
 // Paper and a red pen, as in the settings window.
 pub(super) const DARK: Palette = Palette {
     card: hex(0x2A2622),

@@ -37,6 +37,8 @@ macro_rules! debug {
 }
 
 #[cfg(windows)]
+mod blend;
+#[cfg(windows)]
 mod bubble;
 #[cfg(windows)]
 mod clipboard;

@@ -1,6 +1,7 @@
 use phitpup_core::icon::{self, Tone};
 
 use super::theme::{R, Rgb};
+use crate::blend::{coverage, mix};
 
 pub(super) fn unpack(p: u32) -> Rgb {
     [
@@ -15,14 +16,6 @@ pub(super) fn pack(c: Rgb) -> u32 {
     b(c[0]) << 16 | b(c[1]) << 8 | b(c[2])
 }
 
-pub(super) fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
-    [
-        a[0] + (b[0] - a[0]) * t,
-        a[1] + (b[1] - a[1]) * t,
-        a[2] + (b[2] - a[2]) * t,
-    ]
-}
-
 /// Signed distance from (x, y) to rounded box `r` (negative inside).
 fn distance(r: &R, x: f32, y: f32, rad: f32) -> f32 {
     let rad = rad.min(r.w / 2.0).min(r.h / 2.0);
@@ -30,10 +23,6 @@ fn distance(r: &R, x: f32, y: f32, rad: f32) -> f32 {
     let qy = (y - (r.y + r.h / 2.0)).abs() - (r.h / 2.0 - rad);
     let outside = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt();
     outside + qx.max(qy).min(0.0) - rad
-}
-
-fn coverage(d: f32) -> f32 {
-    (0.5 - d).clamp(0.0, 1.0)
 }
 
 /// Paints a rounded box (or, with `band`, a line that wide inside its edge)

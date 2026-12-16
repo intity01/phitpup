@@ -11,9 +11,10 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect;
 
 use super::pages::{build, config};
-use super::pixels::{mix, pack, paint_box, paint_logo, paint_pen};
+use super::pixels::{pack, paint_box, paint_logo, paint_pen};
 use super::theme::{F, Fonts, LEFT, Palette, R, RIGHT, Rgb, WIDTH, wrap};
 use super::{Hit, Win, with};
+use crate::blend::mix;
 
 pub(super) enum Shape {
     Fill {

@@ -45,6 +45,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
+use crate::blend::{Rgb, coverage, hex, mix};
 use crate::i18n::t;
 use crate::{APP, fonts, hook, uia, underline};
 

@@ -12,6 +12,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_CAPTION, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
 };
 
+pub(super) use crate::blend::Rgb;
+use crate::blend::hex;
 use crate::fonts;
 use crate::i18n::thai;
 use crate::wide::wide;
@@ -42,16 +44,6 @@ pub(super) const G_CLOSE: char = '\u{E711}';
 pub(super) const G_ADD: char = '\u{E710}';
 /// A command prompt: terminals and code editors.
 pub(super) const G_CODE: char = '\u{E756}';
-
-pub(super) type Rgb = [f32; 3];
-
-pub(super) const fn hex(v: u32) -> Rgb {
-    [
-        ((v >> 16) & 0xFF) as f32 / 255.0,
-        ((v >> 8) & 0xFF) as f32 / 255.0,
-        (v & 0xFF) as f32 / 255.0,
-    ]
-}
 
 /// Paper and a red pen.
 pub(super) struct Palette {
