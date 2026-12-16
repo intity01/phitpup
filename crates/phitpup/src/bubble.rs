@@ -64,7 +64,7 @@ pub(crate) use caret::caret_found;
 #[cfg(test)]
 pub(crate) use paint::LAST_PLAIN;
 pub(crate) use paint::{dib, render, render_stamp};
-pub use palette::dark_theme;
+pub use palette::{dark_theme, system_dark};
 
 /// Waits for the suggestion to settle before acting on it.
 const SETTLE: usize = 1;

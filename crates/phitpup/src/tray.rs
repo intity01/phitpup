@@ -20,14 +20,12 @@ use windows_sys::Win32::UI::Shell::{
     NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CheckMenuRadioItem, CreateIconIndirect, CreatePopupMenu, CreateWindowExW,
-    DefWindowProcW, DestroyIcon, DestroyMenu, DispatchMessageW, GetCursorPos, GetMessageW, HICON,
-    ICONINFO, MB_ICONWARNING, MB_OK, MF_BYCOMMAND, MF_CHECKED, MF_SEPARATOR, MF_STRING, MSG,
-    MessageBoxW, PostMessageW, PostThreadMessageW, RegisterClassExW, RegisterWindowMessageW,
-    SetForegroundWindow, SetMenuDefaultItem, SetTimer, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    TrackPopupMenu, TranslateMessage, WM_APP, WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_ENDSESSION, WM_LBUTTONUP, WM_NULL, WM_QUIT, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_TIMER,
-    WNDCLASSEXW,
+    CreateIconIndirect, CreateWindowExW, DefWindowProcW, DestroyIcon, DispatchMessageW,
+    GetCursorPos, GetMessageW, HICON, ICONINFO, MB_ICONWARNING, MB_OK, MSG, MessageBoxW,
+    PostMessageW, PostThreadMessageW, RegisterClassExW, RegisterWindowMessageW,
+    SetForegroundWindow, SetTimer, TranslateMessage, WM_APP, WM_CONTEXTMENU, WM_DISPLAYCHANGE,
+    WM_DPICHANGED, WM_ENDSESSION, WM_LBUTTONUP, WM_NULL, WM_QUIT, WM_RBUTTONUP, WM_SETTINGCHANGE,
+    WM_TIMER, WNDCLASSEXW,
 };
 
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -38,7 +36,7 @@ use crate::i18n::t;
 use crate::wide::wide;
 use crate::{APP, hook, settings, window};
 
-mod menu;
+pub(crate) mod menu;
 mod remind;
 
 use menu::*;
@@ -73,14 +71,14 @@ const REVIEW_AFTER: u64 = 30;
 /// more thing at sign-in.
 const REVIEW_UPTIME: u64 = 20 * 60;
 
-const CMD_PAUSE: usize = 1;
+pub(crate) const CMD_PAUSE: usize = 1;
 // The three modes need consecutive ids for CheckMenuRadioItem.
 const CMD_MANUAL: usize = 2;
 const CMD_SUGGEST: usize = 3;
-const CMD_AUTO: usize = 4;
+pub(crate) const CMD_AUTO: usize = 4;
 const CMD_STARTUP: usize = 5;
-const CMD_SETTINGS: usize = 6;
-const CMD_QUIT: usize = 7;
+pub(crate) const CMD_SETTINGS: usize = 6;
+pub(crate) const CMD_QUIT: usize = 7;
 
 struct Tray {
     hwnd: HWND,

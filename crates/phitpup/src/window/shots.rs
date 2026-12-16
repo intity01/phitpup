@@ -1,6 +1,6 @@
 //! Every surface drawn at each screen scale, for `cargo xtask dpi-shots`:
-//! the settings window, the bubble, the underline and the tray icon, in
-//! Thai and English, at an explicit DPI (nothing here asks the host screen).
+//! the settings window, the bubble, the underline, the tray icon and its
+//! menu (light, dark and high contrast), in Thai and English, at an explicit DPI (nothing here asks the host screen).
 //! BMP files and `shots.json` go into `PHITPUP_SHOTS_DIR`, where
 //! `tasks/TC-DPI-verify.py` checks them.
 
@@ -12,10 +12,10 @@ use phitpup_core::icon::{Tone, render as icon};
 use windows_sys::Win32::Foundation::RECT;
 use windows_sys::Win32::Graphics::Gdi::{DeleteDC, DeleteObject, SelectObject};
 
-use super::Page;
 use super::render::{canvas, draw};
 use super::tests::{test_win, write_bmp};
 use super::theme::{H, W};
+use super::{Page, menu};
 use crate::{bubble, dpi, underline};
 
 const DPIS: [u32; 6] = [96, 120, 144, 168, 192, 240];
@@ -138,6 +138,31 @@ fn dpi_shots() {
                 rect(ink)
             );
             add(&file, &format!("stamp-{name}"), dpi, w, h, &extra);
+        }
+        // The tray menu with the keyboard on "Fix automatically".
+        for (lang, language) in [("th", Language::Thai), ("en", Language::English)] {
+            crate::i18n::set(language);
+            let m = menu::tests::sample(false);
+            let on = menu::tests::entry_of(&m, crate::tray::CMD_AUTO);
+            // High contrast as Windows' "Night sky" theme sets it.
+            let night = menu::Look::contrast(0x000000, 0xFFFFFF, 0xFFEB1A, 0x000000, 0x3FF23F);
+            for (theme, look) in [
+                ("light", menu::Look::LIGHT),
+                ("dark", menu::Look::DARK),
+                ("contrast", night),
+            ] {
+                let pic = menu::render(&m, dpi, &look, Some(on));
+                let file = format!("menu-{lang}-{theme}-{dpi}.bmp");
+                write_bmp(&dir.join(&file), &pic.px, pic.w, pic.h);
+                add(
+                    &file,
+                    &format!("menu-{lang}-{theme}"),
+                    dpi,
+                    pic.w,
+                    pic.h,
+                    "",
+                );
+            }
         }
         // A word 80 px wide and 20 px tall at 100 %, on two lines.
         let px = |v: f32| (v * s).round() as i32;

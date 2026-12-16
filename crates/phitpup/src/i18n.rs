@@ -331,6 +331,10 @@ fn thai_for(en: &str) -> Option<&'static str> {
         "Fix automatically\tSpace" => "แก้ให้เอง\tSpace",
         "Fix on hotkey only\t{hotkey}" => "แก้เมื่อกดปุ่มลัดเท่านั้น\t{hotkey}",
         "Quit PhitPup" => "ออกจากผิดปุ๊บ",
+        "PhitPup" => "ผิดปุ๊บ",
+        "Press" => "กด",
+        "On" => "เปิดอยู่",
+        "Paused" => "หยุดชั่วคราว",
 
         // Start-up
         "PhitPup is already running. Look for its icon in the notification area (bottom right)." => {

@@ -14,6 +14,7 @@
 //! (see [`fonts`](crate::fonts)). It lives on the tray thread.
 
 mod input;
+pub(crate) mod menu;
 mod pages;
 mod pixels;
 mod render;

@@ -1,6 +1,13 @@
 //! The tray icon's picture and its right-click menu.
 
+use windows_sys::Win32::Foundation::{POINT, RECT};
+use windows_sys::Win32::UI::Shell::{NOTIFYICONIDENTIFIER, Shell_NotifyIconGetRect};
+
 use super::*;
+use crate::window::menu::{Anchor, Menu};
+
+#[cfg(test)]
+mod live;
 
 /// The PhitPup icon at the tray's size for this screen, grey when paused.
 pub(super) fn draw_icon(tone: Tone) -> HICON {
@@ -54,68 +61,14 @@ pub(super) fn show_menu(hwnd: HWND) {
         (c.mode, c.hotkey.label(), c.accept_key.label())
     };
     let startup = settings::startup();
-    let checked = |on: bool| if on { MF_CHECKED } else { 0 };
-    // SAFETY: the menu is built, shown and destroyed here; strings are
-    // NUL-terminated and copied by AppendMenu.
-    let cmd = unsafe {
-        let menu = CreatePopupMenu();
-        let add = |flags: u32, id: usize, text: &str| {
-            AppendMenuW(menu, flags, id, wide(text).as_ptr());
-        };
-        add(MF_STRING, CMD_SETTINGS, t("Settings\u{2026}"));
-        SetMenuDefaultItem(menu, CMD_SETTINGS as u32, 0);
-        AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-        add(MF_STRING | checked(paused()), CMD_PAUSE, t("Pause"));
-        AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-        add(
-            MF_STRING,
-            CMD_SUGGEST,
-            &t("Suggest while typing\t{accept}").replace("{accept}", &accept),
-        );
-        add(MF_STRING, CMD_AUTO, t("Fix automatically\tSpace"));
-        add(
-            MF_STRING,
-            CMD_MANUAL,
-            &t("Fix on hotkey only\t{hotkey}").replace("{hotkey}", &hotkey),
-        );
-        let current = match mode {
-            Mode::Manual => CMD_MANUAL,
-            Mode::Suggest => CMD_SUGGEST,
-            Mode::Auto => CMD_AUTO,
-        };
-        CheckMenuRadioItem(
-            menu,
-            CMD_MANUAL as u32,
-            CMD_AUTO as u32,
-            current as u32,
-            MF_BYCOMMAND,
-        );
-        AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-        add(
-            MF_STRING | checked(startup.on()),
-            CMD_STARTUP,
-            startup.menu_label(),
-        );
-        AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-        add(MF_STRING, CMD_QUIT, t("Quit PhitPup"));
-
-        // The menu only closes on an outside click if our window is in front.
-        let mut pt = std::mem::zeroed();
-        GetCursorPos(&mut pt);
-        SetForegroundWindow(hwnd);
-        let cmd = TrackPopupMenu(
-            menu,
-            TPM_RETURNCMD | TPM_RIGHTBUTTON,
-            pt.x,
-            pt.y,
-            0,
-            hwnd,
-            std::ptr::null(),
-        );
-        PostMessageW(hwnd, WM_NULL, 0, 0);
-        DestroyMenu(menu);
-        cmd as usize
-    };
+    let menu = model(
+        mode,
+        &accept,
+        &hotkey,
+        paused(),
+        (startup.menu_label(), startup.on()),
+    );
+    let cmd = pop(hwnd, menu).unwrap_or(0);
 
     match cmd {
         CMD_PAUSE => toggle_pause(),
@@ -136,4 +89,107 @@ pub(super) fn show_menu(hwnd: HWND) {
         _ => {}
     }
     window::refresh();
+}
+
+/// Opens `menu` from the tray icon of `hwnd` (its icon id 1) and returns
+/// the chosen id. A right-click opens it at the pointer; from the keyboard,
+/// with the pointer elsewhere, it opens at the icon without covering it.
+pub(crate) fn pop(hwnd: HWND, menu: Menu) -> Option<usize> {
+    // SAFETY: plain queries and our own window; the menu runs its own
+    // message loop until it closes.
+    unsafe {
+        let mut at = std::mem::zeroed();
+        GetCursorPos(&mut at);
+        let id = NOTIFYICONIDENTIFIER {
+            cbSize: std::mem::size_of::<NOTIFYICONIDENTIFIER>() as u32,
+            hWnd: hwnd,
+            uID: 1,
+            guidItem: std::mem::zeroed(),
+        };
+        let mut icon: RECT = std::mem::zeroed();
+        let known = Shell_NotifyIconGetRect(&id, &mut icon) >= 0;
+        let inside =
+            |p: POINT, r: RECT| p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom;
+        // From the keyboard the pointer is anywhere: open at the icon.
+        let keyboard = known && !inside(at, icon);
+        let anchor = Anchor {
+            at: if keyboard {
+                POINT {
+                    x: icon.left,
+                    y: icon.top,
+                }
+            } else {
+                at
+            },
+            avoid: keyboard.then_some(icon),
+            keyboard,
+        };
+        // The menu only closes on an outside click if our window is in front.
+        SetForegroundWindow(hwnd);
+        let cmd = window::menu::show(hwnd, menu, anchor);
+        PostMessageW(hwnd, WM_NULL, 0, 0);
+        cmd
+    }
+}
+
+/// The tray menu for these settings; plain data, so the DPI pictures can
+/// draw it too.
+pub(crate) fn model(
+    mode: Mode,
+    accept: &str,
+    hotkey: &str,
+    paused: bool,
+    startup: (&str, bool),
+) -> Menu {
+    use crate::window::menu::{Entry, Item, Kind};
+    let item = |id, label: &str, kind, key: Option<&str>| {
+        Entry::Item(Item {
+            id,
+            label: label.to_string(),
+            kind,
+            key: key.map(str::to_string),
+            strong: false,
+        })
+    };
+    // The mode names are what comes before the tab: the menu draws the key
+    // after it as keycaps of its own.
+    let name = |s: &'static str| s.split('\t').next().unwrap_or(s);
+    let radio = |m: Mode| Kind::Radio(m == mode);
+    let mut entries = vec![
+        Entry::Item(Item {
+            id: CMD_SETTINGS,
+            label: t("Settings\u{2026}").to_string(),
+            kind: Kind::Action,
+            key: None,
+            strong: true,
+        }),
+        Entry::Line,
+        item(CMD_PAUSE, t("Pause"), Kind::Check(paused), None),
+        Entry::Line,
+    ];
+    entries.extend([
+        item(
+            CMD_SUGGEST,
+            name(t("Suggest while typing\t{accept}")),
+            radio(Mode::Suggest),
+            Some(accept),
+        ),
+        item(
+            CMD_AUTO,
+            name(t("Fix automatically\tSpace")),
+            radio(Mode::Auto),
+            Some("Space"),
+        ),
+        item(
+            CMD_MANUAL,
+            name(t("Fix on hotkey only\t{hotkey}")),
+            radio(Mode::Manual),
+            Some(hotkey),
+        ),
+        Entry::Line,
+        item(CMD_STARTUP, startup.0, Kind::Check(startup.1), None),
+        Entry::Line,
+        item(CMD_QUIT, t("Quit PhitPup"), Kind::Action, None),
+    ]);
+    Menu { entries, paused }
 }

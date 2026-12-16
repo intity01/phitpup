@@ -28,11 +28,23 @@ pub(super) const LIGHT: Palette = Palette {
 /// Whether apps should use the dark theme (Settings → Personalization →
 /// Colors → app mode).
 pub fn dark_theme() -> bool {
+    light_value("AppsUseLightTheme") == Some(0)
+}
+
+/// Whether the taskbar and Start are dark (Settings → Personalization →
+/// Colors → Windows mode). The tray menu follows this, as Windows' own
+/// tray menus do.
+pub fn system_dark() -> bool {
+    light_value("SystemUsesLightTheme") == Some(0)
+}
+
+/// A DWORD under the Personalize key, if it is there.
+fn light_value(name: &str) -> Option<u32> {
     let key: Vec<u16> = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
         .encode_utf16()
         .chain([0])
         .collect();
-    let value: Vec<u16> = "AppsUseLightTheme".encode_utf16().chain([0]).collect();
+    let value: Vec<u16> = name.encode_utf16().chain([0]).collect();
     let mut light = 1u32;
     let mut len = 4u32;
     // SAFETY: a DWORD read into a u32 with its size.
@@ -47,5 +59,5 @@ pub fn dark_theme() -> bool {
             &mut len,
         )
     };
-    r == ERROR_SUCCESS && light == 0
+    (r == ERROR_SUCCESS).then_some(light)
 }

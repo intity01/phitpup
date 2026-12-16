@@ -43,7 +43,7 @@ pub(super) enum Shape {
 
 /// A loose hand-drawn loop around `r`, as a pen circles a word: a little
 /// more than one turn, starting top left, not quite closing on itself.
-fn pen_loop(r: R) -> Vec<(f32, f32)> {
+pub(super) fn pen_loop(r: R) -> Vec<(f32, f32)> {
     let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
     let (rx, ry) = (r.w / 2.0 + 14.0, r.h / 2.0 + 5.0);
     let start = -2.3f32;
@@ -64,7 +64,7 @@ fn pen_loop(r: R) -> Vec<(f32, f32)> {
 }
 
 /// A tick `size` wide whose long stroke overshoots the top, at (x, y).
-fn pen_tick(x: f32, y: f32, size: f32) -> Vec<(f32, f32)> {
+pub(super) fn pen_tick(x: f32, y: f32, size: f32) -> Vec<(f32, f32)> {
     vec![
         (x, y + 0.45 * size),
         (x + 0.35 * size, y + 0.85 * size),
@@ -84,7 +84,7 @@ pub(super) const LINE: u32 = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_E
 
 /// Collects what one paint draws, and where clicks go.
 pub(super) struct Builder<'a> {
-    pub(super) pal: &'static Palette,
+    pub(super) pal: &'a Palette,
     pub(super) mouse: Option<(f32, f32)>,
     pub(super) dc: HDC,
     pub(super) fonts: &'a Fonts,
@@ -366,7 +366,18 @@ pub(super) unsafe fn canvas(
 pub(super) fn draw(win: &mut Win, c: &Config, mem: HDC, px: &mut [u32], w: i32, h: i32) {
     let ui = build(win, c, mem);
     let s = ui.scale;
-    px.fill(pack(ui.pal.bg));
+    rasterize(&ui, ui.pal.bg, mem, px, w, h);
+    let (bottom, input, hits) = (ui.bottom, ui.input, ui.hits);
+    win.max_scroll = (bottom + win.scroll - h as f32 / s).max(0.0);
+    win.input = input;
+    win.hits = hits;
+}
+
+/// Paints what `ui` collected over `bg` into `px`, the w x h pixels of the
+/// bitmap selected into `mem`: shapes first, then GDI text on top.
+pub(super) fn rasterize(ui: &Builder, bg: Rgb, mem: HDC, px: &mut [u32], w: i32, h: i32) {
+    let s = ui.scale;
+    px.fill(pack(bg));
     for shape in &ui.shapes {
         match *shape {
             Shape::Fill { r, rad, c } => {
@@ -388,21 +399,17 @@ pub(super) fn draw(win: &mut Win, c: &Config, mem: HDC, px: &mut [u32], w: i32, 
             }
         }
     }
-    // SAFETY: GDI text into our own DC, after the pixel writes above.
+    // SAFETY: GDI text into the caller's DC, after the pixel writes above.
     unsafe {
         SetBkMode(mem, TRANSPARENT as i32);
         for t in &ui.texts {
-            SelectObject(mem, win.fonts.get(t.f));
+            SelectObject(mem, ui.fonts.get(t.f));
             SetTextColor(mem, super::theme::colorref(t.c));
             let mut r = t.r.scaled(s);
             DrawTextW(mem, t.s.as_ptr(), t.s.len() as i32, &mut r, t.flags);
         }
         GdiFlush();
     }
-    let (bottom, input, hits) = (ui.bottom, ui.input, ui.hits);
-    win.max_scroll = (bottom + win.scroll - h as f32 / s).max(0.0);
-    win.input = input;
-    win.hits = hits;
 }
 
 pub(super) fn paint(hwnd: HWND) {
