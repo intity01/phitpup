@@ -238,6 +238,15 @@ impl Automation {
         text(&range)
     }
 
+    /// Whether the focused field says that something is selected in it.
+    /// False also when it cannot say.
+    pub fn has_selection(&self) -> bool {
+        self.focused()
+            .and_then(|el| self.selection(&el))
+            .and_then(|r| text(&r))
+            .is_some_and(|t| !t.is_empty())
+    }
+
     /// Whether the focused field can say what text is around its caret.
     pub fn reads_text(&self) -> bool {
         self.caret_range().is_some()
@@ -312,6 +321,13 @@ impl Automation {
     /// The caret of a field that only has the older TextPattern (Notepad):
     /// its selection, when that is empty.
     fn empty_selection(&self, el: &Com) -> Option<Com> {
+        let range = self.selection(el)?;
+        text(&range).is_some_and(|t| t.is_empty()).then_some(range)
+    }
+
+    /// The (first) selected range of `el`, empty at the caret when nothing
+    /// is selected.
+    fn selection(&self, el: &Com) -> Option<Com> {
         let mut tp: Raw = std::ptr::null_mut();
         // SAFETY: slot 14 is GetCurrentPatternAs(this, id, riid, *mut Raw).
         let hr = unsafe {
@@ -338,8 +354,7 @@ impl Automation {
         if hr < 0 || range.is_null() {
             return None;
         }
-        let range = Com(range);
-        text(&range).is_some_and(|t| t.is_empty()).then_some(range)
+        Some(Com(range))
     }
 }
 

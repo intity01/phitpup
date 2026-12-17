@@ -204,17 +204,70 @@ fn switch_to(lang: Lang) {
     }
 }
 
+/// Whether something is selected in the focused field, as far as it says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Selected {
+    Yes,
+    No,
+    /// The field cannot say: only the copy tells.
+    Unsure,
+}
+
+impl Selected {
+    /// A plain edit box answers either way; through UI Automation only a
+    /// selection that is there counts, as some apps say nothing is
+    /// selected when it is.
+    fn ask() -> Self {
+        match edit::selected() {
+            Some(true) => Selected::Yes,
+            Some(false) => Selected::No,
+            None if bubble::automation(|a| a.has_selection()) == Some(true) => Selected::Yes,
+            None => Selected::Unsure,
+        }
+    }
+
+    /// How long to wait for the copy to reach the clipboard; `None`: do not
+    /// copy. A busy PC or a clipboard manager can take well over 250 ms,
+    /// so a selection that is surely there is given longer. When it is not
+    /// sure, a copy that never comes may only mean nothing is selected,
+    /// and the hotkey then goes on to its plain Backspace.
+    fn copy_wait(self) -> Option<Duration> {
+        match self {
+            Selected::Yes => Some(Duration::from_millis(2000)),
+            Selected::Unsure => Some(Duration::from_millis(600)),
+            Selected::No => None,
+        }
+    }
+
+    /// When the copy did not come: whether the hotkey stops there. With a
+    /// selection, fixing the one word at the caret or a Backspace would
+    /// change the wrong text.
+    fn stops_without_copy(self) -> bool {
+        self == Selected::Yes
+    }
+}
+
 /// Copies the selection, converts it and types the result over it.
-/// Returns false if nothing was selected.
+/// Returns false if nothing was selected; true once the selection was
+/// dealt with, also when its copy never came and it was left as it is.
 fn convert_selection(owner: HWND) -> bool {
     let app = APP.get().unwrap();
+    let selected = Selected::ask();
+    let Some(timeout) = selected.copy_wait() else {
+        return false;
+    };
     let saved = clipboard::snapshot(owner);
     let before = clipboard::sequence();
     inject::release_shift();
     inject::copy();
-    if !wait(Duration::from_millis(250), || {
-        clipboard::sequence() != before
-    }) {
+    if !wait(timeout, || clipboard::sequence() != before) {
+        if selected.stops_without_copy() {
+            debug!(
+                "selection: the copy did not come within {} ms; left it as it is",
+                timeout.as_millis()
+            );
+            return true;
+        }
         return false;
     }
     let text = clipboard::text(owner);
@@ -260,4 +313,41 @@ fn wait(timeout: Duration, mut done: impl FnMut() -> bool) -> bool {
         std::thread::sleep(Duration::from_millis(5));
     }
     done()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_selection_that_is_there_gets_a_longer_wait() {
+        let wait = Selected::Yes.copy_wait().unwrap();
+        assert!(wait >= Duration::from_secs(1), "{wait:?}");
+        assert!(wait > Selected::Unsure.copy_wait().unwrap());
+        assert!(Selected::Unsure.copy_wait().unwrap() > Duration::from_millis(250));
+    }
+
+    #[test]
+    fn nothing_selected_skips_the_copy() {
+        assert_eq!(Selected::No.copy_wait(), None);
+    }
+
+    #[test]
+    fn a_slow_copy_of_a_selection_does_not_fall_back_to_one_word() {
+        assert!(Selected::Yes.stops_without_copy());
+        assert!(!Selected::Unsure.stops_without_copy());
+        assert!(!Selected::No.stops_without_copy());
+    }
+
+    #[test]
+    fn wait_gives_up_after_its_timeout() {
+        let start = Instant::now();
+        assert!(!wait(Duration::from_millis(30), || false));
+        assert!(start.elapsed() >= Duration::from_millis(30));
+        let mut calls = 0;
+        assert!(wait(Duration::from_secs(5), || {
+            calls += 1;
+            calls == 3
+        }));
+    }
 }
