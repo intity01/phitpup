@@ -228,6 +228,16 @@ impl Automation {
         Some(text.strip_suffix(typed)?.chars().next_back())
     }
 
+    /// About the last `n` characters before the caret of the focused field,
+    /// at most 120, as [`text`] reads only so much (some apps step over a
+    /// character and its marks at once, so it may be more). `None` if the
+    /// app cannot say.
+    pub fn text_before(&self, n: usize) -> Option<String> {
+        let range = self.caret_range()?.get(3)?;
+        move_start(&range, -(n.min(120) as i32));
+        text(&range)
+    }
+
     /// Whether the focused field can say what text is around its caret.
     pub fn reads_text(&self) -> bool {
         self.caret_range().is_some()

@@ -11,7 +11,7 @@ fn det() -> Detector {
 
 /// Applies an edit to `screen` the way the front end would.
 fn apply(screen: &mut String, e: &Edit) {
-    for _ in 0..e.delete {
+    for _ in 0..e.delete() {
         screen.pop();
     }
     screen.push_str(&e.insert);
@@ -26,7 +26,7 @@ fn fixes_last_word_and_keeps_trailing_space() {
     assert_eq!(
         e,
         Edit {
-            delete: 7,
+            erase: "l;ylfu ".into(),
             insert: "สวัสดี ".into(),
             switch_to: Lang::Thai
         }
@@ -152,7 +152,7 @@ fn auto_fixes_on_space_and_hotkey_undoes() {
     let mut screen = String::from("hello l;ylfu");
     f.typed(&screen);
     let e = f.auto(&d, " ", |_| false, &[]).unwrap();
-    assert_eq!(e.delete, 6);
+    assert_eq!(e.delete(), 6);
     assert_eq!(e.switch_to, Lang::Thai);
     apply(&mut screen, &e);
     assert_eq!(screen, "hello สวัสดี ");
@@ -373,7 +373,7 @@ fn auto_on_enter_fixes_and_can_be_undone() {
     assert_eq!(
         e,
         Edit {
-            delete: 6,
+            erase: "l;ylfu".into(),
             insert: "สวัสดี\n".into(),
             switch_to: Lang::Thai,
         }
@@ -384,7 +384,7 @@ fn auto_on_enter_fixes_and_can_be_undone() {
     assert_eq!(
         undo,
         Edit {
-            delete: 7,
+            erase: "สวัสดี\n".into(),
             insert: "l;ylfu\n".into(),
             switch_to: Lang::English,
         }

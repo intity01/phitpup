@@ -103,6 +103,11 @@ impl Caret {
         Some(before.strip_suffix(typed)?.chars().next_back())
     }
 
+    /// The text before the caret.
+    pub fn text_before(&self) -> String {
+        String::from_utf16_lossy(&self.text[..self.at])
+    }
+
     /// The word the caret is in or right after.
     pub fn word(&self) -> Option<Word> {
         let boundary =

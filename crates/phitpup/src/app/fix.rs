@@ -1,6 +1,7 @@
 //! What the worker does on a key: fix the last word, check a word as it is typed, accept or convert a selection.
 
 use super::*;
+use phitpup_core::fix;
 
 /// `tapped`: asked for by tapping Shift twice, not by the hotkey.
 pub(super) fn fix(owner: HWND, tapped: bool) {
@@ -12,13 +13,14 @@ pub(super) fn fix(owner: HWND, tapped: bool) {
     hook::learn(app); // an undo right after a fix
     match edit {
         Some(e) => {
+            let delete = erase_count(&e.erase);
             debug!(
                 "hotkey: erase {} chars, type {} chars, switch to {:?}",
-                e.delete,
+                delete,
                 e.insert.chars().count(),
                 e.switch_to
             );
-            inject::replace(e.delete, &e.insert);
+            inject::replace(delete, &e.insert);
             switch_to(e.switch_to);
             settings::count_fix();
         }
@@ -132,18 +134,61 @@ pub(super) fn accept(on_its_own: bool) {
     bubble::hide();
     let app = APP.get().unwrap();
     if let Some(e) = app.accepted.lock().unwrap().take() {
+        let delete = erase_count(&e.erase);
         debug!(
             "accepted: erase {} chars, type {} chars, switch to {:?}",
-            e.delete,
+            delete,
             e.insert.chars().count(),
             e.switch_to
         );
-        inject::replace(e.delete, &e.insert);
+        inject::replace(delete, &e.insert);
         switch_to(e.switch_to);
         settings::count_fix();
         if on_its_own {
             crate::stamp::fixed(e.switch_to);
         }
+    }
+}
+
+/// How many characters to erase for `erase`, which was typed right before
+/// the caret. Fewer than typed when the field refused some Thai marks, as
+/// Notepad keeps only one ำ of ทำำะรืเ ("meeting"): erasing by the keys
+/// would take the space before the word too. Only then is the field asked
+/// what it holds, a few times in case the last key is still on its way.
+fn erase_count(erase: &str) -> usize {
+    let typed = erase.chars().count();
+    let mut before = None;
+    let refusable = erase.chars().any(|c| {
+        let r = fix::may_be_refused(before, c);
+        before = Some(c);
+        r
+    });
+    if !refusable {
+        return typed;
+    }
+    let mut found = None;
+    for attempt in 0..4 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let text = match edit::Caret::focused() {
+            Some(c) => Some(c.text_before()),
+            None => bubble::automation(|a| a.text_before(typed + 2)).flatten(),
+        };
+        let Some(text) = text else {
+            return typed; // the field cannot say
+        };
+        found = fix::held(erase, &text);
+        if found == Some(typed) {
+            return typed;
+        }
+    }
+    match found {
+        Some(held) => {
+            debug!("the field refused {} of the marks typed", typed - held);
+            held
+        }
+        None => typed,
     }
 }
 
