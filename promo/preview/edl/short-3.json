@@ -1,0 +1,81 @@
+{
+ "output": "short-3.mp4",
+ "format": "short",
+ "lang": "th",
+ "audio": {
+  "music": "music/キラキラアイドル.mp3",
+  "gain_db": -1,
+  "from": 1.1426
+ },
+ "bar": 1.50024,
+ "title": "เ สองตัว · Caps Lock ค้าง\nก็แก้ได้",
+ "clips": [
+  {
+   "take": "auto-th-1797421963",
+   "from": 7.45,
+   "to": 13.45,
+   "crop": [
+    330,
+    150,
+    600,
+    600
+   ],
+   "speed": 1.0,
+   "caption": "ตั้งให้*แก้เอง*ตอนพิมพ์ ไม่ต้องกด Tab",
+   "keys": true
+  },
+  {
+   "take": "order-th-1797421808",
+   "from": 8.62,
+   "to": 14.62,
+   "crop": [
+    330,
+    150,
+    600,
+    600
+   ],
+   "speed": 1.0,
+   "caption": "พิมพ์ เ สองตัว ก็แก้เป็น *แ* ให้",
+   "keys": true
+  },
+  {
+   "take": "caps-th-1797421854",
+   "from": 7.6233,
+   "to": 16.99,
+   "crop": [
+    330,
+    150,
+    600,
+    600
+   ],
+   "speed": 1.0,
+   "caption": "ลืมปิด Caps Lock หรือพิมพ์*คำซ้ำ* ก็แก้ให้",
+   "keys": true
+  },
+  {
+   "card": "*ผิดปุ๊บ* ใช้ฟรี ไม่ต้องต่อเน็ต",
+   "sub": "apps.microsoft.com/detail/9pdr0bqr0ll2",
+   "logo": "assets/icon/phitpup-256.png",
+   "seconds": 2.6333333333333333,
+   "badge": "promo/preview/badge/th-dark.png"
+  }
+ ],
+ "fixes": [
+  {
+   "take": "auto-th-1797421963",
+   "word": "สวัสดี"
+  },
+  {
+   "take": "order-th-1797421808",
+   "word": "แผนงาน"
+  },
+  {
+   "take": "caps-th-1797421854",
+   "word": "Hello"
+  },
+  {
+   "take": "caps-th-1797421854",
+   "word": "the"
+  }
+ ]
+}

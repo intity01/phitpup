@@ -1,0 +1,141 @@
+{
+ "output": "store-en.mp4",
+ "format": "store",
+ "lang": "en",
+ "audio": "silent",
+ "clips": [
+  {
+   "card": "Forgot to switch languages?\nLet *PhitPup* fix it",
+   "seconds": 2.5
+  },
+  {
+   "take": "notepad-en-1797422029",
+   "from": 8.43,
+   "to": 19.87,
+   "crop": [
+    340,
+    160,
+    960,
+    540
+   ],
+   "speed": 1.0,
+   "caption": "The word you meant pops up · press *Tab*",
+   "keys": true
+  },
+  {
+   "take": "search-en-1797422080",
+   "from": 8.47,
+   "to": 15.41,
+   "crop": [
+    350,
+    150,
+    960,
+    540
+   ],
+   "speed": 1.0,
+   "caption": "Wrong language in a web search? Press *Tab*",
+   "keys": true
+  },
+  {
+   "take": "chat-en-1797422130",
+   "from": 8.58,
+   "to": 15.9,
+   "crop": [
+    330,
+    330,
+    1280,
+    720
+   ],
+   "speed": 1.0,
+   "caption": "Works when you *chat* too (demo page)",
+   "keys": true
+  },
+  {
+   "take": "hotkey-en-1797422181",
+   "from": 8.46,
+   "to": 18.67,
+   "crop": [
+    340,
+    160,
+    960,
+    540
+   ],
+   "speed": 1.0,
+   "caption": "Missed Tab? *Shift + Backspace* fixes words back, one by one",
+   "keys": true
+  },
+  {
+   "take": "tray-en-1797422231",
+   "from": 8.77,
+   "to": 14.04,
+   "crop": [
+    960,
+    539,
+    960,
+    540
+   ],
+   "speed": 1.0,
+   "caption": "*Right-click* the icon by the clock to switch",
+   "keys": false,
+   "caption_at": "top"
+  },
+  {
+   "take": "tray-en-1797422231",
+   "from": 14.04,
+   "to": 17.41,
+   "crop": [
+    160,
+    60,
+    1600,
+    900
+   ],
+   "speed": 1.0,
+   "caption": "Settings in both *Thai* and English",
+   "keys": false
+  },
+  {
+   "card": "*PhitPup* · free, works offline",
+   "sub": "apps.microsoft.com/detail/9pdr0bqr0ll2",
+   "logo": "assets/icon/phitpup-256.png",
+   "seconds": 4.0,
+   "badge": "promo/preview/badge/en-us-dark.png"
+  }
+ ],
+ "thumbnail": {
+  "take": "notepad-en-1797422029",
+  "at": 10.85,
+  "crop": [
+   340,
+   160,
+   960,
+   540
+  ],
+  "caption": "Forgot to switch languages? *PhitPup* fixes it"
+ },
+ "fixes": [
+  {
+   "take": "notepad-en-1797422029",
+   "word": "สวัสดี"
+  },
+  {
+   "take": "notepad-en-1797422029",
+   "word": "call"
+  },
+  {
+   "take": "search-en-1797422080",
+   "word": "weather"
+  },
+  {
+   "take": "chat-en-1797422130",
+   "word": "ได้เลย"
+  },
+  {
+   "take": "hotkey-en-1797422181",
+   "word": "สวัสดี"
+  },
+  {
+   "take": "hotkey-en-1797422181",
+   "word": "วันนี้ว่างไหม"
+  }
+ ]
+}

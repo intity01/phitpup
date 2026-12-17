@@ -1,0 +1,141 @@
+{
+ "output": "store-th.mp4",
+ "format": "store",
+ "lang": "th",
+ "audio": "silent",
+ "clips": [
+  {
+   "card": "ลืมเปลี่ยนภาษา?\nให้ *ผิดปุ๊บ* ช่วยแก้",
+   "seconds": 2.5
+  },
+  {
+   "take": "notepad-th-1797420887",
+   "from": 8.36,
+   "to": 19.81,
+   "crop": [
+    340,
+    160,
+    960,
+    540
+   ],
+   "speed": 1.0,
+   "caption": "คำที่ถูกเด้งขึ้นมา กด *Tab* แก้เลย",
+   "keys": true
+  },
+  {
+   "take": "search-th-1797421018",
+   "from": 8.43,
+   "to": 15.38,
+   "crop": [
+    350,
+    150,
+    960,
+    540
+   ],
+   "speed": 1.0,
+   "caption": "ค้นหาบนเว็บผิดภาษา? กด *Tab*",
+   "keys": true
+  },
+  {
+   "take": "chat-th-1797421089",
+   "from": 8.58,
+   "to": 15.91,
+   "crop": [
+    330,
+    330,
+    1280,
+    720
+   ],
+   "speed": 1.0,
+   "caption": "พิมพ์*แชต*ก็แก้ได้ (หน้าตัวอย่าง)",
+   "keys": true
+  },
+  {
+   "take": "hotkey-th-1797421710",
+   "from": 8.4,
+   "to": 18.6,
+   "crop": [
+    340,
+    160,
+    960,
+    540
+   ],
+   "speed": 1.0,
+   "caption": "ลืมกด Tab? *Shift + Backspace* แก้ย้อนทีละคำ",
+   "keys": true
+  },
+  {
+   "take": "tray-th-1797421603",
+   "from": 8.77,
+   "to": 14.07,
+   "crop": [
+    960,
+    539,
+    960,
+    540
+   ],
+   "speed": 1.0,
+   "caption": "คลิกขวาไอคอนข้างนาฬิกา *เลือก*วิธีแก้",
+   "keys": false,
+   "caption_at": "top"
+  },
+  {
+   "take": "tray-th-1797421603",
+   "from": 14.07,
+   "to": 17.43,
+   "crop": [
+    160,
+    60,
+    1600,
+    900
+   ],
+   "speed": 1.0,
+   "caption": "ตั้งค่าได้ทั้งภาษา*ไทย*และอังกฤษ",
+   "keys": false
+  },
+  {
+   "card": "*ผิดปุ๊บ* ใช้ฟรี ไม่ต้องต่อเน็ต",
+   "sub": "apps.microsoft.com/detail/9pdr0bqr0ll2",
+   "logo": "assets/icon/phitpup-256.png",
+   "seconds": 4.0,
+   "badge": "promo/preview/badge/th-dark.png"
+  }
+ ],
+ "thumbnail": {
+  "take": "notepad-th-1797420887",
+  "at": 10.79,
+  "crop": [
+   340,
+   160,
+   960,
+   540
+  ],
+  "caption": "ลืมเปลี่ยนภาษา? ให้ *ผิดปุ๊บ* แก้เลย"
+ },
+ "fixes": [
+  {
+   "take": "notepad-th-1797420887",
+   "word": "สวัสดี"
+  },
+  {
+   "take": "notepad-th-1797420887",
+   "word": "call"
+  },
+  {
+   "take": "search-th-1797421018",
+   "word": "weather"
+  },
+  {
+   "take": "chat-th-1797421089",
+   "word": "ได้เลย"
+  },
+  {
+   "take": "hotkey-th-1797421710",
+   "word": "สวัสดี"
+  },
+  {
+   "take": "hotkey-th-1797421710",
+   "word": "วันนี้ว่างไหม"
+  }
+ ]
+}

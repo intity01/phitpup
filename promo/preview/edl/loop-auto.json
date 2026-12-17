@@ -1,0 +1,28 @@
+{
+ "output": "loop-auto.mp4",
+ "format": "square",
+ "lang": "th",
+ "audio": "silent",
+ "clips": [
+  {
+   "take": "auto-th-1797421963",
+   "from": 8.28,
+   "to": 13.45,
+   "crop": [
+    340,
+    150,
+    640,
+    640
+   ],
+   "speed": 1.0,
+   "caption": "*แก้เอง*ตอนพิมพ์ ไม่ต้องกด Tab",
+   "keys": true
+  }
+ ],
+ "fixes": [
+  {
+   "take": "auto-th-1797421963",
+   "word": "สวัสดี"
+  }
+ ]
+}

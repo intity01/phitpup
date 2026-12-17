@@ -19,7 +19,7 @@ fn key(vk: u16, up: bool) -> INPUT {
     }
 }
 
-fn send(inputs: &[INPUT]) {
+pub(crate) fn send(inputs: &[INPUT]) {
     // SAFETY: a slice of initialised INPUTs and its length.
     unsafe {
         SendInput(
@@ -31,7 +31,7 @@ fn send(inputs: &[INPUT]) {
 }
 
 /// Presses `vk` with `mods` held.
-pub(super) fn tap(vk: u16, mods: &[u16]) {
+pub(crate) fn tap(vk: u16, mods: &[u16]) {
     let mut inputs: Vec<INPUT> = mods.iter().map(|&m| key(m, false)).collect();
     inputs.push(key(vk, false));
     inputs.push(key(vk, true));
@@ -41,7 +41,7 @@ pub(super) fn tap(vk: u16, mods: &[u16]) {
 }
 
 /// Types `text` key by key as on a US keyboard.
-pub(super) fn type_text(text: &str) {
+pub(crate) fn type_text(text: &str) {
     // SAFETY: plain layout calls; 0x0409 is US English.
     let us = unsafe { LoadKeyboardLayoutW(wide("00000409").as_ptr(), 0) };
     for c in text.encode_utf16() {
@@ -58,11 +58,11 @@ pub(super) fn type_text(text: &str) {
     }
 }
 
-pub(super) fn pause(ms: u64) {
+pub(crate) fn pause(ms: u64) {
     std::thread::sleep(Duration::from_millis(ms));
 }
 
-pub(super) fn wait_until(
+pub(crate) fn wait_until(
     what: &str,
     limit: Duration,
     mut done: impl FnMut() -> bool,
@@ -78,7 +78,7 @@ pub(super) fn wait_until(
 }
 
 /// Clicks the middle of `hwnd`.
-pub(super) fn click_middle(hwnd: HWND) {
+pub(crate) fn click_middle(hwnd: HWND) {
     let mut r = RECT {
         left: 0,
         top: 0,
@@ -106,18 +106,18 @@ pub(super) fn click_middle(hwnd: HWND) {
     send(&[button(MOUSEEVENTF_LEFTDOWN), button(MOUSEEVENTF_LEFTUP)]);
 }
 
-pub(super) fn log_len(log: &Path) -> usize {
+pub(crate) fn log_len(log: &Path) -> usize {
     std::fs::metadata(log).map_or(0, |m| m.len() as usize)
 }
 
-pub(super) fn log_since(log: &Path, from: usize) -> String {
+pub(crate) fn log_since(log: &Path, from: usize) -> String {
     let bytes = std::fs::read(log).unwrap_or_default();
     String::from_utf8_lossy(bytes.get(from..).unwrap_or_default()).into_owned()
 }
 
 // ------------------------------------------------------------ clipboard
 
-pub(super) fn clipboard_text() -> Option<String> {
+pub(crate) fn clipboard_text() -> Option<String> {
     // SAFETY: the clipboard is opened and closed here; the data is read
     // while locked, up to its NUL.
     unsafe {
@@ -146,7 +146,7 @@ pub(super) fn clipboard_text() -> Option<String> {
     }
 }
 
-pub(super) fn set_clipboard_text(text: &str) {
+pub(crate) fn set_clipboard_text(text: &str) {
     let w = wide(text);
     // SAFETY: the clipboard is opened and closed here; the memory is
     // filled while locked and then belongs to the clipboard.
@@ -171,7 +171,7 @@ pub(super) fn set_clipboard_text(text: &str) {
 // ------------------------------------------------------------ screenshot
 
 /// The whole primary screen as a 24-bit BMP.
-pub(super) fn screenshot(path: &Path) {
+pub(crate) fn screenshot(path: &Path) {
     // SAFETY: GDI objects made and freed here; the buffer is sized for
     // 32-bit rows of the screen's width and height.
     unsafe {
@@ -223,7 +223,7 @@ pub(super) fn screenshot(path: &Path) {
     }
 }
 
-pub(super) fn focus_for_case(
+pub(crate) fn focus_for_case(
     hwnd_is_front: bool,
     typed: &mut bool,
     stopped: &mut bool,

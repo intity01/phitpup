@@ -1,0 +1,32 @@
+{
+ "output": "loop-caps.mp4",
+ "format": "square",
+ "lang": "th",
+ "audio": "silent",
+ "clips": [
+  {
+   "take": "caps-th-1797421854",
+   "from": 7.32,
+   "to": 16.99,
+   "crop": [
+    340,
+    150,
+    640,
+    640
+   ],
+   "speed": 1.0,
+   "caption": "ลืมปิด Caps Lock หรือพิมพ์*คำซ้ำ* ก็แก้ให้",
+   "keys": true
+  }
+ ],
+ "fixes": [
+  {
+   "take": "caps-th-1797421854",
+   "word": "Hello"
+  },
+  {
+   "take": "caps-th-1797421854",
+   "word": "the"
+  }
+ ]
+}

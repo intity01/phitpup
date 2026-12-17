@@ -22,6 +22,7 @@
 
 mod art;
 mod corpus;
+mod demo;
 #[cfg(windows)]
 mod e2e;
 mod layouts;
@@ -68,6 +69,7 @@ fn main() {
         #[cfg(windows)]
         Some("e2e") => e2e::run(&root(), &args[1..]),
         Some("soak") => e2e::soak(&root(), &args[1..]),
+        Some("demo") => demo::run(&root(), &args[1..]),
         Some("eval-detector") => {
             let lexicon = match args.get(1).map(String::as_str) {
                 Some("--lexicon") => args
@@ -80,7 +82,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "usage: cargo xtask <gen-layouts | fetch-corpus | train-model | english-words | eval-detector | icons | installer-art | dpi-shots | msix | e2e | soak>"
+                "usage: cargo xtask <gen-layouts | fetch-corpus | train-model | english-words | eval-detector | icons | installer-art | dpi-shots | msix | e2e | soak | demo>"
             );
             std::process::exit(2);
         }

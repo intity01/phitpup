@@ -19,3 +19,14 @@
 /thaiware-submission.md
 /thaiware-update-0.4.11.md
 /thaiware-0.4.11/
+# PhitPup preview: raw takes and the Sandbox stage binaries stay on this machine
+/promo/preview/raw/
+/promo/preview/stage/bin/
+/promo/preview/stage/phitpup-preview.wsb
+/promo/preview/work/
+# the music licence forbids passing the file on: only LICENSE.md goes in git
+/promo/preview/music/*.mp3
+/promo/preview/music/*.wav
+/promo/preview/music/*.m4a
+# the shorts carry that music: they go to TikTok/YouTube, never into git
+/promo/preview/out/short-*.mp4

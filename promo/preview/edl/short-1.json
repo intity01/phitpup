@@ -1,0 +1,63 @@
+{
+ "output": "short-1.mp4",
+ "format": "short",
+ "lang": "th",
+ "audio": {
+  "music": "music/キラキラアイドル.mp3",
+  "gain_db": -1,
+  "from": 1.1426
+ },
+ "bar": 1.50024,
+ "title": "ลืมเปลี่ยนภาษา?\nแค่กด *Tab* ก็แก้ได้",
+ "clips": [
+  {
+   "take": "notepad-th-1797420887",
+   "from": 7.81,
+   "to": 19.81,
+   "crop": [
+    330,
+    150,
+    600,
+    600
+   ],
+   "speed": 1.0,
+   "caption": "คำที่ถูกเด้งขึ้นมา กด *Tab* แก้เลย",
+   "keys": true
+  },
+  {
+   "take": "chat-th-1797421089",
+   "from": 8.41,
+   "to": 15.91,
+   "crop": [
+    370,
+    340,
+    600,
+    600
+   ],
+   "speed": 1.0,
+   "caption": "พิมพ์*แชต*ก็แก้ได้ (หน้าตัวอย่าง)",
+   "keys": true
+  },
+  {
+   "card": "*ผิดปุ๊บ* ใช้ฟรี ไม่ต้องต่อเน็ต",
+   "sub": "apps.microsoft.com/detail/9pdr0bqr0ll2",
+   "logo": "assets/icon/phitpup-256.png",
+   "seconds": 3.0,
+   "badge": "promo/preview/badge/th-dark.png"
+  }
+ ],
+ "fixes": [
+  {
+   "take": "notepad-th-1797420887",
+   "word": "สวัสดี"
+  },
+  {
+   "take": "notepad-th-1797420887",
+   "word": "call"
+  },
+  {
+   "take": "chat-th-1797421089",
+   "word": "ได้เลย"
+  }
+ ]
+}

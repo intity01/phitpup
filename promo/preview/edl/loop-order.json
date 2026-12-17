@@ -1,0 +1,28 @@
+{
+ "output": "loop-order.mp4",
+ "format": "square",
+ "lang": "th",
+ "audio": "silent",
+ "clips": [
+  {
+   "take": "order-th-1797421808",
+   "from": 8.28,
+   "to": 14.62,
+   "crop": [
+    340,
+    150,
+    640,
+    640
+   ],
+   "speed": 1.0,
+   "caption": "พิมพ์ เ สองตัว ก็แก้เป็น *แ* ให้",
+   "keys": true
+  }
+ ],
+ "fixes": [
+  {
+   "take": "order-th-1797421808",
+   "word": "แผนงาน"
+  }
+ ]
+}

@@ -22,11 +22,11 @@
 //! and the screen must not be locked. Your clipboard text is put back.
 
 mod cases;
-mod io;
+pub(crate) mod io;
 mod resume;
 mod run;
 mod soak;
-mod win;
+pub(crate) mod win;
 pub use soak::run as soak;
 
 use io::*;

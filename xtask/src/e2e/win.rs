@@ -4,14 +4,14 @@ use super::*;
 
 // ------------------------------------------------------------ windows
 
-pub(super) fn wide(s: &str) -> Vec<u16> {
+pub(crate) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
 
 /// Starts `exe` with no handles of ours. `Command` passes on every
 /// inheritable one, and a PhitPup that keeps running would hold the output
 /// pipe of whoever ran us open, so `cargo xtask e2e | ...` never ends.
-pub(super) fn detached(exe: &Path, args: &str) -> bool {
+pub(crate) fn detached(exe: &Path, args: &str) -> bool {
     let mut line = wide(&format!("\"{}\" {args}", exe.display()));
     // SAFETY: a zeroed STARTUPINFOW with its size, a writable command line,
     // and the returned handles closed.
@@ -40,18 +40,18 @@ pub(super) fn detached(exe: &Path, args: &str) -> bool {
 }
 
 /// Whether PhitPup's bubble window is on screen.
-pub(super) fn bubble_visible() -> bool {
+pub(crate) fn bubble_visible() -> bool {
     let hwnd = find(BUBBLE_CLASS);
     // SAFETY: plain query.
     !hwnd.is_null() && unsafe { IsWindowVisible(hwnd) } != 0
 }
 
-pub(super) fn find(class: &str) -> HWND {
+pub(crate) fn find(class: &str) -> HWND {
     // SAFETY: NUL-terminated class name.
     unsafe { FindWindowW(wide(class).as_ptr(), std::ptr::null()) }
 }
 
-pub(super) fn window_text(hwnd: HWND) -> String {
+pub(crate) fn window_text(hwnd: HWND) -> String {
     let mut buf = [0u16; 256];
     // SAFETY: the buffer's length is passed.
     let n = unsafe { GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
@@ -60,7 +60,7 @@ pub(super) fn window_text(hwnd: HWND) -> String {
 
 /// The visible top-level window titled exactly `part` (LINE's is just
 /// "LINE"), or else the first whose title contains it.
-pub(super) fn window_titled(part: &str) -> HWND {
+pub(crate) fn window_titled(part: &str) -> HWND {
     struct Search<'a>(&'a str, bool, HWND);
     unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> i32 {
         // SAFETY: lparam is the Search below, alive for the call.
@@ -109,7 +109,7 @@ fn exe_of(hwnd: HWND) -> Option<PathBuf> {
     }
 }
 
-pub(super) fn quit(tray: HWND) {
+pub(crate) fn quit(tray: HWND) {
     if !tray.is_null() {
         // SAFETY: posting to PhitPup's tray window.
         unsafe { PostMessageW(tray, WM_QUIT_REQUEST, 0, 0) };
@@ -117,7 +117,7 @@ pub(super) fn quit(tray: HWND) {
 }
 
 /// Asks a running PhitPup to quit; its exe, to start again later.
-pub(super) fn stop_running_copy() -> Option<PathBuf> {
+pub(crate) fn stop_running_copy() -> Option<PathBuf> {
     let first = stop_tray();
     // A copy still starting (the one an earlier run put back, or Windows'
     // start-up task) has no tray window yet: wait for every copy to go, so
@@ -137,7 +137,7 @@ pub(super) fn stop_running_copy() -> Option<PathBuf> {
 }
 
 /// How many phitpup.exe processes are running, ours included.
-pub(super) fn copies_running() -> usize {
+pub(crate) fn copies_running() -> usize {
     Command::new("tasklist")
         .args(["/FI", "IMAGENAME eq phitpup.exe", "/NH"])
         .output()
@@ -165,7 +165,7 @@ fn stop_tray() -> Option<PathBuf> {
     Some(exe)
 }
 
-pub(super) fn unlocked() -> bool {
+pub(crate) fn unlocked() -> bool {
     // SAFETY: a desktop handle closed right away. DESKTOP_SWITCHDESKTOP.
     unsafe {
         let desk = OpenInputDesktop(0, 0, 0x0100);
@@ -182,7 +182,7 @@ pub(super) fn unlocked() -> bool {
 /// in the app (Alt would open Notepad's menu shortcuts and eat the next keys).
 /// A minimized window is restored first: it can be the foreground window
 /// while not shown, and then its text box does not get the keys.
-pub(super) fn front(hwnd: HWND) -> Result<(), String> {
+pub(crate) fn front(hwnd: HWND) -> Result<(), String> {
     // SAFETY: plain window calls.
     unsafe {
         if IsIconic(hwnd) != 0 {
@@ -203,7 +203,7 @@ pub(super) fn front(hwnd: HWND) -> Result<(), String> {
 }
 
 /// Switches `hwnd` to the US layout and waits until it has.
-pub(super) fn english(hwnd: HWND) -> Result<(), String> {
+pub(crate) fn english(hwnd: HWND) -> Result<(), String> {
     // SAFETY: plain layout calls; 0x0409 is US English.
     unsafe {
         let us = LoadKeyboardLayoutW(wide("00000409").as_ptr(), 0);

@@ -1,0 +1,63 @@
+{
+ "output": "short-2.mp4",
+ "format": "short",
+ "lang": "th",
+ "audio": {
+  "music": "music/キラキラアイドル.mp3",
+  "gain_db": -1,
+  "from": 1.1426
+ },
+ "bar": 1.50024,
+ "title": "พิมพ์ผิดภาษาไปยาวแล้ว?\nไม่ต้อง*ลบ*พิมพ์ใหม่",
+ "clips": [
+  {
+   "take": "search-th-1797421018",
+   "from": 7.88,
+   "to": 15.38,
+   "crop": [
+    340,
+    140,
+    600,
+    600
+   ],
+   "speed": 1.0,
+   "caption": "ค้นหาบนเว็บผิดภาษา? กด *Tab*",
+   "keys": true
+  },
+  {
+   "take": "hotkey-th-1797421710",
+   "from": 8.1,
+   "to": 18.6,
+   "crop": [
+    330,
+    150,
+    600,
+    600
+   ],
+   "speed": 1.0,
+   "caption": "ลืมกด Tab? *Shift + Backspace* แก้ย้อนทีละคำ",
+   "keys": true
+  },
+  {
+   "card": "*ผิดปุ๊บ* ใช้ฟรี ไม่ต้องต่อเน็ต",
+   "sub": "apps.microsoft.com/detail/9pdr0bqr0ll2",
+   "logo": "assets/icon/phitpup-256.png",
+   "seconds": 3.0,
+   "badge": "promo/preview/badge/th-dark.png"
+  }
+ ],
+ "fixes": [
+  {
+   "take": "search-th-1797421018",
+   "word": "weather"
+  },
+  {
+   "take": "hotkey-th-1797421710",
+   "word": "สวัสดี"
+  },
+  {
+   "take": "hotkey-th-1797421710",
+   "word": "วันนี้ว่างไหม"
+  }
+ ]
+}
