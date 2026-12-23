@@ -13,7 +13,7 @@
 //! the keyboard hook never waits on another program.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -25,8 +25,9 @@ use windows_sys::Win32::System::Threading::{
 use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, EVENT_OBJECT_FOCUS, EVENT_SYSTEM_FOREGROUND, EnumWindows, GUITHREADINFO,
-    GetClassNameW, GetGUIThreadInfo, GetMessageW, GetWindowRect, GetWindowThreadProcessId,
-    IsWindowVisible, IsZoomed, MSG, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+    GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetMessageW, GetWindowRect,
+    GetWindowThreadProcessId, IsWindowVisible, IsZoomed, MSG, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS,
 };
 
 use crate::{App, layout, uia};
@@ -108,15 +109,22 @@ struct Window {
     hwnd: isize,
     verdict: Gate,
     shell: bool,
+    browser: bool,
 }
 
 static WINDOW: Mutex<Window> = Mutex::new(Window {
     hwnd: 0,
     verdict: Gate::On,
     shell: false,
+    browser: false,
 });
 /// UI Automation says the focused element is a password field.
 static PASSWORD: AtomicBool = AtomicBool::new(false);
+/// The window in front when that was last found out, and whether anyone finds
+/// out at all. The keys can reach a window before the news that it came to
+/// the front does.
+static ANSWERED: AtomicIsize = AtomicIsize::new(0);
+static FOLLOWING: AtomicBool = AtomicBool::new(false);
 /// UI Automation says the focused element is a box for typing in. Until it
 /// has said anything, assume so, as before it was asked.
 static FIELD: AtomicBool = AtomicBool::new(true);
@@ -148,7 +156,7 @@ pub fn gate(app: &App, fg: HWND) -> Gate {
     if app.paused.load(Ordering::Relaxed) {
         return Gate::Off("paused");
     }
-    let (verdict, shell) = {
+    let (verdict, shell, browser) = {
         let mut w = WINDOW.lock().unwrap();
         if w.hwnd != fg as isize {
             let class = class_of(fg);
@@ -160,15 +168,22 @@ pub fn gate(app: &App, fg: HWND) -> Gate {
                     judge(app, &exe_of(fg), &class)
                 },
                 shell: SHELL_CLASSES.contains(&class.as_str()),
+                browser: is_browser(&class),
             };
         }
-        (w.verdict, w.shell)
+        (w.verdict, w.shell, w.browser)
     };
     if let Gate::Off(_) = verdict {
         return verdict;
     }
     if PASSWORD.load(Ordering::Relaxed) || layout::focus_is_password() {
         return Gate::Off("password field");
+    }
+    if browser
+        && FOLLOWING.load(Ordering::Relaxed)
+        && ANSWERED.load(Ordering::Relaxed) != fg as isize
+    {
+        return Gate::Off("the browser has not said yet whether this is a password field");
     }
     if !shell && app.config.lock().unwrap().off_in_fullscreen && fullscreen(fg) {
         return Gate::Off("full-screen window");
@@ -299,12 +314,33 @@ pub fn watch_focus() {
                     WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
                 );
             }
+            FOLLOWING.store(true, Ordering::Relaxed);
+            // The window that is in front already.
+            look();
             let mut msg: MSG = std::mem::zeroed();
             while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
                 DispatchMessageW(&msg);
             }
         }
     });
+}
+
+/// Whether a window of this class is a browser's, or of an app built on one.
+fn is_browser(class: &str) -> bool {
+    class.starts_with("Chrome_WidgetWin") || class == "MozillaWindowClass"
+}
+
+/// Whether `browser`, in front, was not waited for before. Some never say
+/// more, so each is waited for once.
+fn first_time_in(browser: HWND) -> bool {
+    static SEEN: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+    let pid = pid_of(browser);
+    let mut seen = SEEN.lock().unwrap();
+    let first = !seen.contains(&pid);
+    if first {
+        seen.push(pid);
+    }
+    first
 }
 
 unsafe extern "system" fn focus_changed(
@@ -316,10 +352,37 @@ unsafe extern "system" fn focus_changed(
     _thread: u32,
     _time: u32,
 ) {
+    look();
+}
+
+/// Asks where the focus is now. Only on the thread of [`watch_focus`].
+fn look() {
     // Until we know, assume the new focus is a password field.
     let was = PASSWORD.swap(true, Ordering::Relaxed);
-    let now = AUTOMATION.with(|a| a.as_ref().is_some_and(uia::Automation::focus_is_password));
+    // SAFETY: plain query.
+    let fg = unsafe { GetForegroundWindow() };
+    let browser = is_browser(&class_of(fg));
+    let now = AUTOMATION.with(|a| {
+        let Some(a) = a.as_ref() else { return false };
+        let mut now = a.focus_moved_to_password();
+        if browser && now != Some(true) && !uia::on_a_box() && first_time_in(fg) {
+            // The first question makes a browser get its answers ready;
+            // until then it does not say that a field has the focus. Up to
+            // 3 seconds, once for each browser that is started.
+            for _ in 0..60 {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                now = a.focus_moved_to_password();
+                if now == Some(true) || uia::on_a_box() {
+                    break;
+                }
+            }
+        }
+        // A list in a browser whose box is not known: it may be one of
+        // saved passwords.
+        now.unwrap_or(browser)
+    });
     PASSWORD.store(now, Ordering::Relaxed);
+    ANSWERED.store(fg as isize, Ordering::Relaxed);
     let field = AUTOMATION.with(|a| {
         a.as_ref()
             .and_then(uia::Automation::focus)

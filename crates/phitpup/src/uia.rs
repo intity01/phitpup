@@ -27,6 +27,7 @@
 
 use std::ffi::c_void;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows_sys::Win32::Foundation::{RECT, SysFreeString, SysStringLen};
 use windows_sys::Win32::System::Com::{
@@ -54,6 +55,9 @@ const IID_VALUE_PATTERN: GUID = GUID::from_u128(0xa94cd8b1_0844_4cd6_9d2d_640537
 const UIA_VALUE_PATTERN_ID: i32 = 10002;
 const CONTROL_EDIT: i32 = 50004;
 const CONTROL_DOCUMENT: i32 = 50030;
+/// List item, list, menu, menu item, tree item, data item: what the focus is
+/// said to be on while a field has a list of suggestions open.
+const IN_A_LIST: [i32; 6] = [50007, 50008, 50009, 50011, 50024, 50029];
 const ENDPOINT_START: i32 = 0;
 const ENDPOINT_END: i32 = 1;
 /// The longest word [`Automation::word_at_caret`] looks for on either side.
@@ -125,6 +129,17 @@ pub struct Automation(Com);
 /// apps say that the focus is on the list; this is where the typing goes.
 static LAST_FIELD: Mutex<Option<Field>> = Mutex::new(None);
 
+/// Whether the focus itself was on a box for typing in when it last moved.
+/// Then there is no need to ask more about it: each question waits on the
+/// other program, and the bubble waits with it.
+static DIRECT: AtomicBool = AtomicBool::new(false);
+
+/// Whether the focus was on a box for typing in, not for a password, when it
+/// last moved.
+pub fn on_a_box() -> bool {
+    DIRECT.load(Ordering::Relaxed)
+}
+
 struct Field(Com);
 
 // SAFETY: every thread that makes or uses one is in the multithreaded
@@ -164,8 +179,7 @@ impl Automation {
     /// [`LAST_FIELD`]).
     fn focused(&self) -> Option<Com> {
         let el = self.reported()?;
-        if is_password(&el) || describe(&el).is_some_and(|f| f.typeable()) {
-            remember(&el);
+        if on_a_box() || is_password(&el) || describe(&el).is_some_and(|f| f.typeable()) {
             return Some(el);
         }
         match last_field() {
@@ -201,16 +215,29 @@ impl Automation {
     /// Whether the typing goes into a password field: the focused element
     /// says it is one, or it is something nobody types in, such as a list
     /// of saved passwords, and the last box that had the focus is one.
-    pub fn focus_is_password(&self) -> bool {
+    /// `None` for such a list when no box of the program was seen before it:
+    /// it may belong to a password field.
+    ///
+    /// Notes the box for [`LAST_FIELD`]. Only for the thread that follows
+    /// the focus: another one, slow to get its answer, could put back the
+    /// box the person has just left for a password field.
+    pub fn focus_moved_to_password(&self) -> Option<bool> {
+        DIRECT.store(false, Ordering::Relaxed);
         let Some(el) = self.reported() else {
-            return false;
+            return Some(false);
         };
-        if is_password(&el) {
-            remember(&el);
-            return true;
+        let password = is_password(&el);
+        let focus = describe(&el);
+        if password || focus.as_ref().is_some_and(Focus::typeable) {
+            DIRECT.store(!password, Ordering::Relaxed);
+            *LAST_FIELD.lock().unwrap() = Some(Field(el));
+            return Some(password);
         }
-        !describe(&el).is_some_and(|f| f.typeable())
-            && last_field().is_some_and(|f| same_process(&f, &el) && is_password(&f))
+        match last_field() {
+            Some(field) if same_process(&field, &el) => Some(is_password(&field)),
+            _ if focus.is_some_and(|f| IN_A_LIST.contains(&f.control_type)) => None,
+            _ => Some(false),
+        }
     }
 
     /// What the focused element says about itself, to tell a box the
@@ -415,10 +442,6 @@ fn is_password(el: &Com) -> bool {
         el.slot::<unsafe extern "system" fn(Raw, *mut i32) -> HRESULT>(35)(el.0, &mut yes)
     };
     hr >= 0 && yes != 0
-}
-
-fn remember(field: &Com) {
-    *LAST_FIELD.lock().unwrap() = Some(Field(field.clone()));
 }
 
 /// A reference of its own, so that no lock is held while another program is

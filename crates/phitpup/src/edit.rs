@@ -70,6 +70,11 @@ fn focused() -> Option<HWND> {
     }
 }
 
+/// Whether the focus is in a plain edit box.
+pub fn in_front() -> bool {
+    focused().is_some()
+}
+
 /// Whether something is selected in the focused edit box. `None` if the
 /// focus is not in one, or its text is too long for its answer to be sure.
 pub fn selected() -> Option<bool> {

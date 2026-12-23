@@ -15,34 +15,47 @@ pub fn may_be_refused(typed: &str) -> bool {
     refusable(&typed).contains(&true)
 }
 
+/// What a mark typed next would go on.
+#[derive(Clone, Copy, PartialEq)]
+enum On {
+    /// A consonant that takes marks (not ฤ ฦ).
+    Base,
+    /// This vowel above or below a consonant.
+    Vowel(char),
+    /// A tone mark right on a consonant.
+    Tone,
+    /// Anything else, or not known.
+    Nothing,
+}
+
 /// For each character, whether a field that checks Thai could have refused
-/// it. A mark or ำ always fits after a consonant (not ฤ ฦ, which take none),
-/// and on top of a mark that itself fits when Thai is written so (ที่, น้ำ,
-/// สิทธิ์). What came before the first character is not known.
+/// it. A mark or ำ always fits on a consonant, and on another mark when Thai
+/// is written so (ที่, น้ำ, สิทธิ์); a refused one leaves what the next goes on
+/// as it was.
 fn refusable(typed: &[char]) -> Vec<bool> {
-    let mut out: Vec<bool> = Vec::with_capacity(typed.len());
-    for (i, &c) in typed.iter().enumerate() {
-        let mark = matches!(
-            class(c),
-            Class::AboveBelow
-                | Class::Tone
-                | Class::Maitaikhu
-                | Class::Thanthakhat
-                | Class::Nikhahit
-        ) || c == 'ำ';
-        let fits = i.checked_sub(1).is_some_and(|p| {
-            let b = typed[p];
-            let base = class(b) == Class::Consonant && !matches!(b, 'ฤ' | 'ฦ');
-            let stacks = match class(c) {
-                Class::Tone => class(b) == Class::AboveBelow && b != '\u{0E3A}',
-                Class::Thanthakhat => matches!(b, 'ิ' | 'ุ'),
-                _ => c == 'ำ' && class(b) == Class::Tone,
+    let mut on = On::Nothing;
+    typed
+        .iter()
+        .map(|&c| {
+            let (fits, next) = match class(c) {
+                Class::AboveBelow => (on == On::Base, On::Vowel(c)),
+                Class::Tone => match on {
+                    On::Base => (true, On::Tone),
+                    On::Vowel(v) => (v != '\u{0E3A}', On::Nothing),
+                    _ => (false, On::Nothing),
+                },
+                Class::Thanthakhat => (matches!(on, On::Base | On::Vowel('ิ' | 'ุ')), On::Nothing),
+                Class::Maitaikhu | Class::Nikhahit => (on == On::Base, On::Nothing),
+                _ if c == 'ำ' => (matches!(on, On::Base | On::Tone), On::Nothing),
+                Class::Consonant if !matches!(c, 'ฤ' | 'ฦ') => (true, On::Base),
+                _ => (true, On::Nothing),
             };
-            base || stacks && !out[p]
-        });
-        out.push(mark && !fits);
-    }
-    out
+            if fits {
+                on = next;
+            }
+            !fits
+        })
+        .collect()
 }
 
 /// How many characters of `typed`, which was typed right before the caret,
@@ -111,6 +124,9 @@ mod tests {
         assert_eq!(held("ที่", "x ที"), None);
         assert_eq!(held("น้ำ", "x น้"), None);
         assert_eq!(held("สิทธิ์", "x สิทธิ"), None);
+        // ิ is refused after ี, and ่ then goes on the ี.
+        assert_eq!(held("หีิ่", "x หี"), None);
+        assert_eq!(held("หีิ่", "x หี่"), Some(3));
     }
 
     #[test]
@@ -122,7 +138,7 @@ mod tests {
 
     #[test]
     fn may_be_refused_only_marks_that_do_not_fit() {
-        for typed in ["ำำ", "้", "ฤื", "กำิ่", "กะ้"] {
+        for typed in ["ำำ", "้", "ฤื", "กำิ่", "กะ้", "นิ่ำ"] {
             assert!(may_be_refused(typed), "{typed}");
         }
         for typed in ["กำ", "กำะ", "ที่", "น้ำ", "สิทธิ์", "ab"] {

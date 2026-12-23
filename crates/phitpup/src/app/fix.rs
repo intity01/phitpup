@@ -44,13 +44,16 @@ pub(super) fn fix(owner: HWND, tapped: bool) {
 /// before.
 pub(super) fn probe() {
     let app = APP.get().unwrap();
-    let plain = edit::Caret::focused().is_some();
+    // Not asked for its caret here: it may be too busy with the key to say.
+    let plain = edit::in_front();
     if !plain && bubble::automation(|a| a.reads_text()) != Some(true) {
         return;
     }
     // The key that woke us reaches the app after the hook returns, so
     // the app may need a moment before its text ends with what we saw.
-    for _ in 0..4 {
+    // It is given four tries, not counting those during which more was typed.
+    let mut tries = 4;
+    while tries > 0 {
         std::thread::sleep(Duration::from_millis(25));
         let (epoch, typed) = {
             let f = app.fixer.lock().unwrap();
@@ -65,11 +68,20 @@ pub(super) fn probe() {
             bubble::automation(|a| a.char_before(&typed)).flatten()
         };
         let Some(before) = before else {
+            if app.fixer.lock().unwrap().text() == typed {
+                tries -= 1;
+            }
             continue;
         };
         let mut f = app.fixer.lock().unwrap();
-        if f.epoch() != epoch || !f.text().starts_with(&typed) {
+        if f.epoch() != epoch {
             return;
+        }
+        // More was typed while the app was asked, so its text may end with
+        // `typed` further on: "l;yl" also ends with "l", and the y would
+        // count as there before.
+        if f.text() != typed {
+            continue;
         }
         let piece = f.text_before(before);
         drop(f);
@@ -284,12 +296,13 @@ fn convert_selection(owner: HWND) -> bool {
     let place = Place::now();
     let selected = Selected::ask();
     let Some(timeout) = selected.copy_wait() else {
-        return false;
+        // Not even a Backspace once the person has moved on.
+        return !Place::now().same_spot(&place);
     };
     // Without a copy of what the clipboard holds it could not be put back.
     let Some(saved) = clipboard::snapshot(owner) else {
         debug!("selection: another program holds the clipboard; not copied");
-        return selected.stops_without_copy();
+        return selected.stops_without_copy() || !Place::now().same_spot(&place);
     };
     if Place::now() != place {
         debug!("selection: the person moved on; nothing copied");
