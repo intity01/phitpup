@@ -399,7 +399,8 @@ impl Automation {
         if last.is_some_and(|(last, of)| of != window && self.same(&last, el)) {
             return true;
         }
-        process(el).is_some_and(|pid| !takes_part(pid as u32, window as HWND))
+        // Standard Windows boxes, such as Notepad's, give 0: not known.
+        process(el).is_some_and(|pid| pid != 0 && !takes_part(pid as u32, window as HWND))
     }
 
     fn same(&self, a: &Com, b: &Com) -> bool {
