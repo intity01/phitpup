@@ -6,7 +6,8 @@
 //! Shift+Backspace must still reach PhitPup. `keys plain` has no list.
 //! The last cases start a rival: another program that hooks the keyboard
 //! after PhitPup, so Windows offers it every key first, and takes the same
-//! keys for itself. `--browser <exe>` uses another browser than Edge.
+//! keys for itself. `cargo xtask e2e password` types into a password field
+//! while such a list is open: PhitPup must stay out. `--browser <exe>` uses another browser than Edge.
 
 use super::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -25,6 +26,12 @@ pub(super) const PAGE: &str = "<!doctype html><meta charset=utf-8><title>PhitPup
 <script>const on=location.hash==='#popup';let n=0;t.oncopy=()=>{const e=Date.now()+700;while(t.value.startsWith('gg]h;')&&Date.now()<e);};t.oninput=()=>{document.title='PhitPup e2e keys n='+t.value.length;if(!on)return;const s=t.value!=='';l.hidden=!s;t.setAttribute('aria-expanded',s);\
 if(s){n^=1;const o=n?a:b;a.ariaSelected=b.ariaSelected=false;o.ariaSelected=true;t.setAttribute('aria-activedescendant',o.id)}else t.removeAttribute('aria-activedescendant')};\
 t.onkeydown=e=>{if(e.key==='Tab')e.preventDefault()}</script>";
+/// The same page with a password field, its list open from the start.
+pub(super) fn password_page() -> String {
+    PAGE.replace("<textarea id=t", "<input type=password id=t")
+        .replace("</textarea>", "")
+        .replace("location.hash==='#popup'", "true")
+}
 /// `inject::TAG` in the app: the keys PhitPup itself types.
 const PHITPUP_TAG: usize = 0x5050_5550;
 
@@ -109,6 +116,43 @@ impl Run {
             println!("  stopped: another window came to the front");
         }
         println!("{} of {total} passed", total - failed.min(total));
+        failed
+    }
+
+    /// With the list open the focus is said to be on the list, not on the
+    /// password field. The word must not be noticed, and Shift+Backspace
+    /// erases one character, as without PhitPup.
+    pub(super) fn password_case(&mut self) -> i32 {
+        let mut failed = 0;
+        for after in [0, 300, 1000] {
+            let from = log_len(&self.log);
+            let result = (|| {
+                self.fresh()?;
+                type_text(SLIP);
+                pause(after);
+                tap(VK_BACK, &[VK_SHIFT]);
+                pause(1200);
+                let log = log_since(&self.log, from);
+                if log.contains("a fix is offered") || log.contains("hotkey caught") {
+                    return Err("PhitPup looked at what was typed".to_string());
+                }
+                match self.length()? {
+                    n if n == SLIP.len() - 1 => Ok(()),
+                    n => Err(format!("{n} characters are left of {}", SLIP.len())),
+                }
+            })();
+            match result {
+                Ok(()) => println!("  ok    Password with a list open, {after} ms"),
+                Err(why) => {
+                    failed += 1;
+                    println!("  FAIL  Password with a list open, {after} ms: {why}");
+                    for line in log_since(&self.log, from).lines() {
+                        println!("          {line}");
+                    }
+                }
+            }
+        }
+        println!("{} of 3 passed", 3 - failed);
         failed
     }
 

@@ -119,8 +119,9 @@ impl Drop for Com {
 
 pub struct Automation(Com);
 
-/// The last box for typing in that had the focus (never a password field).
-/// While a list of suggestions is open under a box, browsers and Electron
+/// The last box for typing in that had the focus, a password field too: it
+/// then takes the place of the box before it, and [`Automation::focused`]
+/// never goes back to one. While a list of suggestions is open under a box, browsers and Electron
 /// apps say that the focus is on the list; this is where the typing goes.
 static LAST_FIELD: Mutex<Option<Field>> = Mutex::new(None);
 
@@ -137,7 +138,11 @@ impl Automation {
         let mut p: Raw = std::ptr::null_mut();
         // SAFETY: standard COM start-up; the out pointer is checked.
         let hr = unsafe {
-            CoInitializeEx(std::ptr::null(), COINIT_MULTITHREADED as u32);
+            // Fails on a thread that is in another kind of apartment, where
+            // `Field` could not be shared.
+            if CoInitializeEx(std::ptr::null(), COINIT_MULTITHREADED as u32) < 0 {
+                return None;
+            }
             CoCreateInstance(
                 &CLSID_CUIAUTOMATION,
                 std::ptr::null_mut(),
@@ -159,16 +164,16 @@ impl Automation {
     /// [`LAST_FIELD`]).
     fn focused(&self) -> Option<Com> {
         let el = self.reported()?;
-        if describe(&el).is_some_and(|f| f.typeable()) {
-            if !is_password(&el) {
-                *LAST_FIELD.lock().unwrap() = Some(Field(el.clone()));
-            }
+        if is_password(&el) || describe(&el).is_some_and(|f| f.typeable()) {
+            remember(&el);
             return Some(el);
         }
-        // Not under the lock: the calls below wait on another program.
-        let last = LAST_FIELD.lock().unwrap().as_ref().map(|f| f.0.clone());
-        match last {
-            Some(field) if process(&field) == process(&el) && self.holds_typed(&field) => {
+        match last_field() {
+            Some(field)
+                if same_process(&field, &el)
+                    && !is_password(&field)
+                    && self.holds_typed(&field) =>
+            {
                 Some(field)
             }
             _ => Some(el),
@@ -193,9 +198,19 @@ impl Automation {
         })
     }
 
-    /// Whether the focused element says it is a password field.
+    /// Whether the typing goes into a password field: the focused element
+    /// says it is one, or it is something nobody types in, such as a list
+    /// of saved passwords, and the last box that had the focus is one.
     pub fn focus_is_password(&self) -> bool {
-        self.reported().is_some_and(|el| is_password(&el))
+        let Some(el) = self.reported() else {
+            return false;
+        };
+        if is_password(&el) {
+            remember(&el);
+            return true;
+        }
+        !describe(&el).is_some_and(|f| f.typeable())
+            && last_field().is_some_and(|f| same_process(&f, &el) && is_password(&f))
     }
 
     /// What the focused element says about itself, to tell a box the
@@ -259,13 +274,15 @@ impl Automation {
     }
 
     /// About the last `n` characters before the caret of the focused field,
-    /// at most 120, as [`text`] reads only so much (some apps step over a
-    /// character and its marks at once, so it may be more). `None` if the
-    /// app cannot say.
+    /// at most 320 (some apps step over a character and its marks at once,
+    /// so it may be more). `None` if the app cannot say.
     pub fn text_before(&self, n: usize) -> Option<String> {
         let range = self.caret_range()?.get(3)?;
-        move_start(&range, -(n.min(120) as i32));
-        text(&range)
+        let n = n.min(320) as i32;
+        move_start(&range, -n);
+        // Room for a letter with its marks at each step: cut short, it
+        // would lose the end, which is what counts.
+        text_up_to(&range, n * 4)
     }
 
     /// Whether the focused field says that something is selected in it.
@@ -398,6 +415,21 @@ fn is_password(el: &Com) -> bool {
         el.slot::<unsafe extern "system" fn(Raw, *mut i32) -> HRESULT>(35)(el.0, &mut yes)
     };
     hr >= 0 && yes != 0
+}
+
+fn remember(field: &Com) {
+    *LAST_FIELD.lock().unwrap() = Some(Field(field.clone()));
+}
+
+/// A reference of its own, so that no lock is held while another program is
+/// asked about it.
+fn last_field() -> Option<Com> {
+    LAST_FIELD.lock().unwrap().as_ref().map(|f| f.0.clone())
+}
+
+/// Whether both say they belong to the same process.
+fn same_process(a: &Com, b: &Com) -> bool {
+    process(a).is_some_and(|p| process(b) == Some(p))
 }
 
 /// The id of the process `el` belongs to.

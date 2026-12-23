@@ -100,6 +100,8 @@ enum Target {
     Window(String),
     /// A page with a list of suggestions (`true`) or without; see `keys.rs`.
     Keys(bool),
+    /// A password field with a list of saved passwords under it.
+    Password,
     /// Notepad, with a test build that can remove its own keyboard hook.
     Resume,
 }
@@ -127,10 +129,11 @@ pub fn run(root: &Path, args: &[String]) {
         ["resume"] => Target::Resume,
         ["keys"] => Target::Keys(true),
         ["keys", "plain"] => Target::Keys(false),
+        ["password"] => Target::Password,
         ["rival"] => keys::rival(),
         ["window", title] => Target::Window(title.to_string()),
         _ => fail_early(
-            "usage: cargo xtask e2e [notepad | auto | edge | nofield | resume | keys [plain] | window \"<title>\"] [--quiet] [--exe <phitpup.exe>] [--browser <browser.exe>]",
+            "usage: cargo xtask e2e [notepad | auto | edge | nofield | resume | keys [plain] | password | window \"<title>\"] [--quiet] [--exe <phitpup.exe>] [--browser <browser.exe>]",
         ),
     };
     // SAFETY: plain process setting, so screenshots are full size.

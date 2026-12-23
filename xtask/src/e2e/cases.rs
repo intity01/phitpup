@@ -14,10 +14,13 @@ impl Run {
         if matches!(self.target, Target::Keys(_)) {
             return self.keys_cases();
         }
+        if matches!(self.target, Target::Password) {
+            return self.password_case();
+        }
         if matches!(self.target, Target::Resume) {
             return self.resume_cases();
         }
-        let cases: [(&str, Case); 10] = [
+        let cases: [(&str, Case); 11] = [
             ("Tab accepts the suggestion", |r| {
                 r.fresh()?;
                 type_text(SLIP);
@@ -146,6 +149,19 @@ impl Run {
                 r.accept_key_with(VK_BACK, &[VK_SHIFT], "fixing the word at the caret")?;
                 r.expect("\u{0E04}\u{0E27}\u{0E32}\u{0E21}\u{0E2A}\u{0E38}\u{0E02}")
             }),
+            (
+                "Shift+Backspace keeps the text before a word Notepad refused a mark of",
+                |r| {
+                    r.fresh()?;
+                    type_text("hi ");
+                    soak::thai(r.window.ok_or("the window is not open")?)?;
+                    // Types two sara am in a row, of which Notepad keeps one.
+                    type_text("meeting");
+                    pause(300);
+                    r.accept_key_with(VK_BACK, &[VK_SHIFT], "hotkey: erase")?;
+                    r.expect("hi meeting")
+                },
+            ),
         ];
         // In a quiet app only the hotkey works; the language case needs our
         // own settings window, so it runs with Notepad only.

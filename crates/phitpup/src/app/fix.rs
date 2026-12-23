@@ -133,7 +133,10 @@ fn fix_at_caret() -> bool {
 pub(super) fn accept(on_its_own: bool) {
     bubble::hide();
     let app = APP.get().unwrap();
-    if let Some(e) = app.accepted.lock().unwrap().take() {
+    // Taken out first: the hook takes this lock too and must not wait while
+    // the field is asked what it holds.
+    let edit = app.accepted.lock().unwrap().take();
+    if let Some(e) = edit {
         let delete = erase_count(&e.erase);
         debug!(
             "accepted: erase {} chars, type {} chars, switch to {:?}",
@@ -157,13 +160,7 @@ pub(super) fn accept(on_its_own: bool) {
 /// what it holds, a few times in case the last key is still on its way.
 fn erase_count(erase: &str) -> usize {
     let typed = erase.chars().count();
-    let mut before = None;
-    let refusable = erase.chars().any(|c| {
-        let r = fix::may_be_refused(before, c);
-        before = Some(c);
-        r
-    });
-    if !refusable {
+    if !fix::may_be_refused(erase) {
         return typed;
     }
     let mut found = None;
@@ -283,6 +280,8 @@ impl Place {
 /// meanwhile, and it was left as it is.
 fn convert_selection(owner: HWND) -> bool {
     let app = APP.get().unwrap();
+    // Before anything that waits on another program.
+    let place = Place::now();
     let selected = Selected::ask();
     let Some(timeout) = selected.copy_wait() else {
         return false;
@@ -292,7 +291,10 @@ fn convert_selection(owner: HWND) -> bool {
         debug!("selection: another program holds the clipboard; not copied");
         return selected.stops_without_copy();
     };
-    let place = Place::now();
+    if Place::now() != place {
+        debug!("selection: the person moved on; nothing copied");
+        return true;
+    }
     let before = clipboard::sequence();
     inject::release_shift();
     inject::copy();

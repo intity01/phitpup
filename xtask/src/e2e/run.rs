@@ -77,6 +77,16 @@ impl Run {
                 }
                 keys::TITLE.to_string()
             }
+            Target::Password => {
+                let page = self.dir.join("e2e-password.html");
+                std::fs::write(&page, keys::password_page())
+                    .map_err(|e| format!("e2e-password.html: {e}"))?;
+                let args = format!("--new-window --no-first-run \"{}\"", page.display());
+                if !detached(&self.browser, &args) {
+                    return Err("could not start the browser".into());
+                }
+                keys::TITLE.to_string()
+            }
             Target::Window(title) => title.clone(),
         };
         let mut hwnd: HWND = std::ptr::null_mut();
@@ -93,7 +103,7 @@ impl Run {
         front(hwnd)?;
         if matches!(
             self.target,
-            Target::Edge | Target::NoField | Target::Keys(_)
+            Target::Edge | Target::NoField | Target::Keys(_) | Target::Password
         ) {
             // The focus may be in the address bar: click into the text box,
             // which fills the middle of the page.

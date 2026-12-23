@@ -9,36 +9,61 @@
 
 use crate::thai::{Class, class};
 
-/// Whether a field that checks Thai could have refused `c` typed right
-/// after `before` (`None`: the start of what was typed, so unknown). Marks
-/// and ำ always fit after a consonant; after anything else some do not.
-pub fn may_be_refused(before: Option<char>, c: char) -> bool {
-    let mark = matches!(
-        class(c),
-        Class::AboveBelow | Class::Tone | Class::Maitaikhu | Class::Thanthakhat | Class::Nikhahit
-    ) || c == 'ำ';
-    mark && before.is_none_or(|b| class(b) != Class::Consonant)
+/// Whether a field that checks Thai could have refused any of `typed`.
+pub fn may_be_refused(typed: &str) -> bool {
+    let typed: Vec<char> = typed.chars().collect();
+    refusable(&typed).contains(&true)
+}
+
+/// For each character, whether a field that checks Thai could have refused
+/// it. A mark or ำ always fits after a consonant (not ฤ ฦ, which take none),
+/// and on top of a mark that itself fits when Thai is written so (ที่, น้ำ,
+/// สิทธิ์). What came before the first character is not known.
+fn refusable(typed: &[char]) -> Vec<bool> {
+    let mut out: Vec<bool> = Vec::with_capacity(typed.len());
+    for (i, &c) in typed.iter().enumerate() {
+        let mark = matches!(
+            class(c),
+            Class::AboveBelow
+                | Class::Tone
+                | Class::Maitaikhu
+                | Class::Thanthakhat
+                | Class::Nikhahit
+        ) || c == 'ำ';
+        let fits = i.checked_sub(1).is_some_and(|p| {
+            let b = typed[p];
+            let base = class(b) == Class::Consonant && !matches!(b, 'ฤ' | 'ฦ');
+            let stacks = match class(c) {
+                Class::Tone => class(b) == Class::AboveBelow && b != '\u{0E3A}',
+                Class::Thanthakhat => matches!(b, 'ิ' | 'ุ'),
+                _ => c == 'ำ' && class(b) == Class::Tone,
+            };
+            base || stacks && !out[p]
+        });
+        out.push(mark && !fits);
+    }
+    out
 }
 
 /// How many characters of `typed`, which was typed right before the caret,
 /// the field holds, given `before`, its text before the caret (only its end
 /// is looked at). The field must show `typed` with only marks left out that
-/// it could have refused ([`may_be_refused`]); then the answer is `typed`'s
+/// it could have refused ([`refusable`]); then the answer is `typed`'s
 /// length less those marks. `None` if it shows something else, such as a
 /// key that has not reached it yet: the caller then erases as typed.
 pub fn held(typed: &str, before: &str) -> Option<usize> {
     let typed: Vec<char> = typed.chars().collect();
     let m = typed.len();
+    let refusable = refusable(&typed);
     let field: Vec<char> = before.chars().rev().take(m).collect(); // reversed
     // fits[j][k]: typed[j..] can be exactly the field's last k characters.
     let mut fits = vec![vec![false; m + 1]; m + 1];
     fits[m][0] = true;
     for j in (0..m).rev() {
-        let refusable = may_be_refused(j.checked_sub(1).map(|i| typed[i]), typed[j]);
         for k in 0..=m - j {
             // The character the field shows k from the caret is field[k - 1].
             let kept = k > 0 && field.get(k - 1) == Some(&typed[j]) && fits[j + 1][k - 1];
-            fits[j][k] = kept || (refusable && fits[j + 1][k]);
+            fits[j][k] = kept || (refusable[j] && fits[j + 1][k]);
         }
     }
     // The fewest refused marks: a field that holds all of it says so.
@@ -81,12 +106,27 @@ mod tests {
     }
 
     #[test]
-    fn may_be_refused_only_marks_after_a_non_consonant() {
-        assert!(may_be_refused(Some('ำ'), 'ำ'));
-        assert!(may_be_refused(Some('ิ'), '่'));
-        assert!(may_be_refused(None, '้'));
-        assert!(!may_be_refused(Some('ก'), 'ำ'));
-        assert!(!may_be_refused(Some('ำ'), 'ะ'));
-        assert!(!may_be_refused(Some('a'), 'b'));
+    fn a_mark_that_fits_is_still_on_its_way() {
+        // Erasing one too few would leave a letter behind.
+        assert_eq!(held("ที่", "x ที"), None);
+        assert_eq!(held("น้ำ", "x น้"), None);
+        assert_eq!(held("สิทธิ์", "x สิทธิ"), None);
+    }
+
+    #[test]
+    fn ru_and_lu_take_no_marks() {
+        // "And" and "Ahead" typed on the Thai layout.
+        assert_eq!(held("ฤืก", "x ฤก"), Some(2));
+        assert_eq!(held("ฤ้ำฟก", "x ฤฟก"), Some(3));
+    }
+
+    #[test]
+    fn may_be_refused_only_marks_that_do_not_fit() {
+        for typed in ["ำำ", "้", "ฤื", "กำิ่", "กะ้"] {
+            assert!(may_be_refused(typed), "{typed}");
+        }
+        for typed in ["กำ", "กำะ", "ที่", "น้ำ", "สิทธิ์", "ab"] {
+            assert!(!may_be_refused(typed), "{typed}");
+        }
     }
 }

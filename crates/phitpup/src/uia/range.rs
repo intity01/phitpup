@@ -59,14 +59,19 @@ pub(super) fn move_endpoint(range: &Com, endpoint: i32, count: i32) -> i32 {
     moved
 }
 
-/// The text in `range`.
+/// The text in `range`, its first 128 UTF-16 units at most.
 pub(super) fn text(range: &Com) -> Option<String> {
+    text_up_to(range, 128)
+}
+
+/// The text in `range`, its first `max` UTF-16 units at most.
+pub(super) fn text_up_to(range: &Com, max: i32) -> Option<String> {
     let mut s: BSTR = std::ptr::null();
     // SAFETY: slot 12 is GetText(this, maxLength, *mut BSTR); the string is
     // copied and then freed.
     unsafe {
         let hr = range.slot::<unsafe extern "system" fn(Raw, i32, *mut BSTR) -> HRESULT>(12)(
-            range.0, 128, &mut s,
+            range.0, max, &mut s,
         );
         if hr < 0 || s.is_null() {
             return None;
