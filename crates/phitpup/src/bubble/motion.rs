@@ -8,7 +8,7 @@ pub(super) fn settle() {
 }
 
 fn settle_now() {
-    let Some((typed, word, badge)) = current() else {
+    let Some(offered) = current() else {
         return hide();
     };
     // Only by a box the person types in: not in a game, on a page with no
@@ -16,6 +16,14 @@ fn settle_now() {
     let Some(caret) = typing_caret() else {
         return hide();
     };
+    // The app took its time to answer; the word may be gone, and the caret in
+    // another field. For another word there is a call of its own on its way.
+    match current() {
+        None => return hide(),
+        Some(now) if now != offered => return,
+        Some(_) => {}
+    }
+    let (typed, word, badge) = offered;
     if underline_on() {
         let asked = Instant::now();
         let rects =

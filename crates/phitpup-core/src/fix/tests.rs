@@ -428,3 +428,38 @@ fn word_start_stops_at_newline() {
     assert_eq!(word_start(&sp, 1), Some(6));
     assert_eq!(word_start(&sp, 2), Some(0));
 }
+
+#[test]
+fn a_letter_and_a_backspace_still_count_as_keys() {
+    let mut f = Fixer::new();
+    f.typed("a");
+    let (epoch, keys) = (f.epoch(), f.keys());
+    f.typed("a");
+    f.backspace();
+    assert_eq!((f.text().as_str(), f.epoch()), ("a", epoch));
+    assert_ne!(f.keys(), keys, "an answer about the text is out of date");
+}
+
+#[test]
+fn an_erased_letter_does_not_make_a_piece() {
+    let d = det();
+    // "ll" and a Backspace: the app may still hold both.
+    let mut f = Fixer::new();
+    f.typed("ll");
+    f.backspace();
+    assert!(f.shorter());
+    assert!(!f.text_before(Some('l')));
+    f.typed(";ylfu");
+    assert!(!f.shorter());
+    assert_eq!(f.suggestion(&d, &[]).unwrap().edit.insert, "สวัสดี");
+
+    // Typed past what was erased, a piece of a word is still known as one.
+    let mut f = Fixer::new();
+    f.typed("ืื");
+    f.backspace();
+    f.typed("่อ");
+    assert!(!f.shorter());
+    assert!(f.suggestion(&d, &[]).is_some(), "judged alone, it is wrong");
+    assert!(f.text_before(Some('พ')));
+    assert_eq!(f.suggestion(&d, &[]), None);
+}

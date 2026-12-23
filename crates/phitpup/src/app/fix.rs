@@ -53,14 +53,26 @@ pub(super) fn probe() {
     // the app may need a moment before its text ends with what we saw.
     // It is given four tries, not counting those during which more was typed.
     let mut tries = 4;
-    while tries > 0 {
+    let mut last_keys = None;
+    // Nor for ever: the worker has other things to do.
+    for _ in 0..40 {
+        if tries == 0 {
+            return;
+        }
         std::thread::sleep(Duration::from_millis(25));
-        let (epoch, typed) = {
+        let (epoch, keys, typed, shorter) = {
             let f = app.fixer.lock().unwrap();
-            (f.epoch(), f.text())
+            (f.epoch(), f.keys(), f.text(), f.shorter())
         };
         if typed.is_empty() || typed.chars().count() > 30 {
             return;
+        }
+        // A Backspace may still be on its way to the app.
+        if shorter {
+            if last_keys.replace(keys) == Some(keys) {
+                tries -= 1;
+            }
+            continue;
         }
         let before = if plain {
             edit::Caret::focused().and_then(|c| c.char_before(&typed))
@@ -68,7 +80,7 @@ pub(super) fn probe() {
             bubble::automation(|a| a.char_before(&typed)).flatten()
         };
         let Some(before) = before else {
-            if app.fixer.lock().unwrap().text() == typed {
+            if app.fixer.lock().unwrap().keys() == keys {
                 tries -= 1;
             }
             continue;
@@ -79,8 +91,9 @@ pub(super) fn probe() {
         }
         // More was typed while the app was asked, so its text may end with
         // `typed` further on: "l;yl" also ends with "l", and the y would
-        // count as there before.
-        if f.text() != typed {
+        // count as there before. Counted, not compared: the text is the same
+        // again after a letter and a Backspace.
+        if f.keys() != keys || f.text() != typed {
             continue;
         }
         let piece = f.text_before(before);

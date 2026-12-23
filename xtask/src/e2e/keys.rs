@@ -26,11 +26,19 @@ pub(super) const PAGE: &str = "<!doctype html><meta charset=utf-8><title>PhitPup
 <script>const on=location.hash==='#popup';let n=0;t.oncopy=()=>{const e=Date.now()+700;while(t.value.startsWith('gg]h;')&&Date.now()<e);};t.oninput=()=>{document.title='PhitPup e2e keys n='+t.value.length;if(!on)return;const s=t.value!=='';l.hidden=!s;t.setAttribute('aria-expanded',s);\
 if(s){n^=1;const o=n?a:b;a.ariaSelected=b.ariaSelected=false;o.ariaSelected=true;t.setAttribute('aria-activedescendant',o.id)}else t.removeAttribute('aria-activedescendant')};\
 t.onkeydown=e=>{if(e.key==='Tab')e.preventDefault()}</script>";
-/// The same page with a password field, its list open from the start.
+/// The same page with a password field, its list open once there is text in
+/// it. F8 goes to an ordinary box, and from there the page itself goes to the
+/// password field with the list open at once.
 pub(super) fn password_page() -> String {
-    PAGE.replace("<textarea id=t", "<input type=password id=t")
+    PAGE.replace("<textarea id=t", "<input id=p><input type=password id=t")
         .replace("</textarea>", "")
         .replace("location.hash==='#popup'", "true")
+        .replace(
+            "</script>",
+            ";onkeydown=e=>{if(e.key==='F8'){p.focus();setTimeout(()=>{l.hidden=false;\
+             t.setAttribute('aria-expanded',true);t.setAttribute('aria-activedescendant','a');\
+             t.focus()},600)}}</script>",
+        )
 }
 /// `inject::TAG` in the app: the keys PhitPup itself types.
 const PHITPUP_TAG: usize = 0x5050_5550;
@@ -124,10 +132,22 @@ impl Run {
     /// erases one character, as without PhitPup.
     pub(super) fn password_case(&mut self) -> i32 {
         let mut failed = 0;
-        for after in [0, 300, 1000] {
+        let cases = [false, true]
+            .into_iter()
+            .flat_map(|sent| [0, 300, 1000].map(|after| (sent, after)));
+        for (sent, after) in cases {
+            let name = if sent {
+                "Sent to a password with a list"
+            } else {
+                "Password with a list open"
+            };
             let from = log_len(&self.log);
             let result = (|| {
                 self.fresh()?;
+                if sent {
+                    tap(VK_F8, &[]);
+                    pause(1000);
+                }
                 type_text(SLIP);
                 pause(after);
                 tap(VK_BACK, &[VK_SHIFT]);
@@ -142,17 +162,17 @@ impl Run {
                 }
             })();
             match result {
-                Ok(()) => println!("  ok    Password with a list open, {after} ms"),
+                Ok(()) => println!("  ok    {name}, {after} ms"),
                 Err(why) => {
                     failed += 1;
-                    println!("  FAIL  Password with a list open, {after} ms: {why}");
+                    println!("  FAIL  {name}, {after} ms: {why}");
                     for line in log_since(&self.log, from).lines() {
                         println!("          {line}");
                     }
                 }
             }
         }
-        println!("{} of 3 passed", 3 - failed);
+        println!("{} of 6 passed", 6 - failed);
         failed
     }
 

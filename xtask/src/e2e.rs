@@ -57,8 +57,8 @@ use windows_sys::Win32::System::Threading::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyboardLayout, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
     LoadKeyboardLayoutW, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, SendInput, VK_BACK,
-    VK_CONTROL, VK_DELETE, VK_END, VK_ESCAPE, VK_F24, VK_LEFT, VK_RETURN, VK_SHIFT, VK_SPACE,
-    VK_TAB, VkKeyScanExW,
+    VK_CONTROL, VK_DELETE, VK_END, VK_ESCAPE, VK_F8, VK_F24, VK_LEFT, VK_RETURN, VK_SHIFT,
+    VK_SPACE, VK_TAB, VkKeyScanExW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowW, GetForegroundWindow, GetSystemMetrics, GetWindowRect, GetWindowTextW,

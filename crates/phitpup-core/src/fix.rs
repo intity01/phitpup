@@ -138,6 +138,10 @@ pub struct Fixer {
     /// front end knows to look again, and a late answer is not used for
     /// another place.
     epoch: u64,
+    /// Counts everything the person did to the buffer.
+    keys: u64,
+    /// The longest the buffer has been in this epoch.
+    peak: usize,
 }
 
 impl Fixer {
@@ -146,6 +150,7 @@ impl Fixer {
     }
 
     pub fn typed(&mut self, text: &str) {
+        self.keys += 1;
         self.keep_pending();
         self.session = None;
         self.undo = None;
@@ -156,9 +161,11 @@ impl Fixer {
         if self.buf.len() > MAX_CHARS {
             self.buf.drain(..self.buf.len() - MAX_CHARS);
         }
+        self.peak = self.peak.max(self.buf.len());
     }
 
     pub fn backspace(&mut self) {
+        self.keys += 1;
         self.pending = None; // erasing the fix is not keeping it
         self.session = None;
         self.undo = None;
@@ -169,18 +176,21 @@ impl Fixer {
             // Erased something typed before we were watching: the text
             // before the caret is not what it was.
             self.joined = false;
+            self.peak = 0;
             self.epoch += 1;
         }
     }
 
     /// The caret moved somewhere we cannot follow.
     pub fn reset(&mut self) {
+        self.keys += 1;
         self.keep_pending();
         self.kept = None;
         self.buf.clear();
         self.session = None;
         self.undo = None;
         self.joined = false;
+        self.peak = 0;
         self.epoch += 1;
     }
 
@@ -190,6 +200,20 @@ impl Fixer {
         self.epoch
     }
 
+    /// Changes with every letter, Backspace and move of the caret, also when
+    /// the text ends up as it was: an answer about the text is only good
+    /// while this stays the same.
+    pub fn keys(&self) -> u64 {
+        self.keys
+    }
+
+    /// Whether something was erased and not yet made up for by typing. The
+    /// app may be a few keys behind and still hold it, and it would look like
+    /// text that was there before the buffer.
+    pub fn shorter(&self) -> bool {
+        self.buf.len() < self.peak
+    }
+
     /// The front end found the character right before the text in the
     /// buffer (`None`: nothing, or it could not tell). A letter of the same
     /// script as what was typed next means the caret was put inside a word:
@@ -197,6 +221,9 @@ impl Fixer {
     /// layout. A letter of the other script is a switch made on purpose,
     /// as in [`last_word`]. Returns whether the first word is now left alone.
     pub fn text_before(&mut self, before: Option<char>) -> bool {
+        if self.shorter() {
+            return self.joined;
+        }
         let (Some(b), Some(&first)) = (before, self.buf.first()) else {
             return self.joined;
         };

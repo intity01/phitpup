@@ -29,13 +29,16 @@ use std::ffi::c_void;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use windows_sys::Win32::Foundation::{RECT, SysFreeString, SysStringLen};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT, SysFreeString, SysStringLen};
 use windows_sys::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, SAFEARRAY,
 };
 use windows_sys::Win32::System::Ole::{
     SafeArrayAccessData, SafeArrayDestroy, SafeArrayGetLBound, SafeArrayGetUBound,
     SafeArrayUnaccessData,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    EnumChildWindows, GetForegroundWindow, GetWindowThreadProcessId,
 };
 use windows_sys::core::{BSTR, GUID, HRESULT};
 
@@ -125,22 +128,95 @@ pub struct Automation(Com);
 
 /// The last box for typing in that had the focus, a password field too: it
 /// then takes the place of the box before it, and [`Automation::focused`]
-/// never goes back to one. While a list of suggestions is open under a box, browsers and Electron
-/// apps say that the focus is on the list; this is where the typing goes.
+/// never goes back to one. While a list of suggestions is open under a box,
+/// browsers and Electron apps say that the focus is on the list; this is
+/// where the typing goes.
 static LAST_FIELD: Mutex<Option<Field>> = Mutex::new(None);
 
-/// Whether the focus itself was on a box for typing in when it last moved.
-/// Then there is no need to ask more about it: each question waits on the
-/// other program, and the bubble waits with it.
+/// Whether the focus itself was on a box for typing in, not for a password,
+/// when it last moved. Then there is no need to look for the box: each
+/// question waits on the other program, and the bubble waits with it.
 static DIRECT: AtomicBool = AtomicBool::new(false);
 
-/// Whether the focus was on a box for typing in, not for a password, when it
-/// last moved.
-pub fn on_a_box() -> bool {
-    DIRECT.load(Ordering::Relaxed)
+/// A box, the window it is in, and whether it is for a password.
+struct Field {
+    el: Com,
+    window: isize,
+    password: bool,
 }
 
-struct Field(Com);
+/// Where the typing goes, as far as passwords are concerned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// A password field, or something nobody types in, such as a list of
+    /// saved passwords, with one as the last box before it.
+    Password,
+    /// Anything else.
+    Plain,
+    /// A list with no box known before it: it may belong to a password field.
+    List,
+    /// Nothing has the focus, or the app did not say what.
+    Nothing,
+    /// Something has the focus, but it did not say what it is.
+    Unclear,
+}
+
+/// One whole answer about the focus. It changes nothing until it is kept
+/// with [`keep`], which is only for one that is still true.
+pub struct Seen {
+    pub place: Place,
+    /// What the person types goes into a box for typing in.
+    pub typeable: bool,
+    /// The box, if the focus itself is on one.
+    field: Option<Field>,
+    /// What has the focus.
+    el: Option<Com>,
+}
+
+impl Seen {
+    fn at(place: Place) -> Seen {
+        Seen {
+            place,
+            typeable: false,
+            field: None,
+            el: None,
+        }
+    }
+
+    /// Whether the focus itself is on a box: the app is ready to answer.
+    pub fn names_a_box(&self) -> bool {
+        self.field.is_some()
+    }
+}
+
+/// The focus is moving: nothing is known about where it is now.
+pub fn moving() {
+    DIRECT.store(false, Ordering::Relaxed);
+}
+
+/// Notes the box in `seen` for [`LAST_FIELD`]. Only for the thread that
+/// follows the focus, once it knows that the answer is still true: a late
+/// one could put back the box the person has just left for a password field.
+pub fn keep(seen: Seen, window: isize) {
+    if let Some(field) = seen.field {
+        DIRECT.store(!field.password, Ordering::Relaxed);
+        // Let go of only once unlocked: that may wait on the other program.
+        let before = LAST_FIELD.lock().unwrap().replace(field);
+        drop(before);
+    }
+    if let Some(el) = seen.el {
+        let before = LAST_SEEN.lock().unwrap().replace((Shared(el), window));
+        drop(before);
+    }
+}
+
+/// What had the focus when the last answer was kept, and in which window.
+static LAST_SEEN: Mutex<Option<(Shared, isize)>> = Mutex::new(None);
+
+struct Shared(Com);
+
+// SAFETY: as for `Field`.
+unsafe impl Send for Shared {}
 
 // SAFETY: every thread that makes or uses one is in the multithreaded
 // apartment (`Automation::new`), whose threads share interface pointers.
@@ -176,22 +252,30 @@ impl Automation {
 
     /// The element the typing goes into: the one with the focus, or the box
     /// it was in just before, if that one holds what was just typed (see
-    /// [`LAST_FIELD`]).
+    /// [`LAST_FIELD`]). `None` for a password field, and for one that does
+    /// not say: nothing is read there, and nothing shown.
     fn focused(&self) -> Option<Com> {
         let el = self.reported()?;
-        if on_a_box() || is_password(&el) || describe(&el).is_some_and(|f| f.typeable()) {
+        if password(&el) != Ok(false) {
+            return None;
+        }
+        if DIRECT.load(Ordering::Relaxed) || describe(&el).is_some_and(|f| f.typeable()) {
             return Some(el);
         }
-        match last_field() {
-            Some(field)
-                if same_process(&field, &el)
-                    && !is_password(&field)
-                    && self.holds_typed(&field) =>
-            {
-                Some(field)
-            }
-            _ => Some(el),
-        }
+        Some(self.box_before(&el).unwrap_or(el))
+    }
+
+    /// The last box, if the typing goes there while the focus is on `el`.
+    fn box_before(&self, el: &Com) -> Option<Com> {
+        let (field, window, was) = last_field()?;
+        // SAFETY: plain query.
+        let front = unsafe { GetForegroundWindow() } as isize;
+        (!was
+            && window == front
+            && same_process(&field, el)
+            && password(&field) == Ok(false)
+            && self.holds_typed(&field))
+        .then_some(field)
     }
 
     /// Whether the text before the caret of `field` ends with the word
@@ -212,31 +296,136 @@ impl Automation {
         })
     }
 
-    /// Whether the typing goes into a password field: the focused element
-    /// says it is one, or it is something nobody types in, such as a list
-    /// of saved passwords, and the last box that had the focus is one.
-    /// `None` for such a list when no box of the program was seen before it:
-    /// it may belong to a password field.
-    ///
-    /// Notes the box for [`LAST_FIELD`]. Only for the thread that follows
-    /// the focus: another one, slow to get its answer, could put back the
-    /// box the person has just left for a password field.
-    pub fn focus_moved_to_password(&self) -> Option<bool> {
-        DIRECT.store(false, Ordering::Relaxed);
+    /// Asks once where the focus is, in `window`, the one in front. If it
+    /// has only `just` come there, the answer may still be about the window
+    /// before it.
+    pub fn look(&self, window: isize, just: bool) -> Seen {
         let Some(el) = self.reported() else {
-            return Some(false);
+            return Seen::at(Place::Nothing);
         };
-        let password = is_password(&el);
-        let focus = describe(&el);
-        if password || focus.as_ref().is_some_and(Focus::typeable) {
-            DIRECT.store(!password, Ordering::Relaxed);
-            *LAST_FIELD.lock().unwrap() = Some(Field(el));
-            return Some(password);
+        if just && self.is_left_behind(&el, window) {
+            return Seen::at(Place::Unclear);
         }
-        match last_field() {
-            Some(field) if same_process(&field, &el) => Some(is_password(&field)),
-            _ if focus.is_some_and(|f| IN_A_LIST.contains(&f.control_type)) => None,
-            _ => Some(false),
+        let (Ok(password), Some(focus)) = (password(&el), describe(&el)) else {
+            return Seen::at(Place::Unclear);
+        };
+        if password || focus.typeable() {
+            return Seen {
+                place: if password {
+                    Place::Password
+                } else {
+                    Place::Plain
+                },
+                typeable: !password,
+                el: Some(el.clone()),
+                field: Some(Field {
+                    el,
+                    window,
+                    password,
+                }),
+            };
+        }
+        let list = focus.in_a_list();
+        let goes_there = self.box_before(&el).is_some();
+        let place = match self.place_before(&el, window) {
+            // A page can go from that box to a password field with a list,
+            // and the browser then tells only of the list.
+            Some(Place::Plain) if list && !goes_there && !self.owns(&el) => Place::List,
+            Some(place) => place,
+            None if list => Place::List,
+            None => Place::Plain,
+        };
+        Seen {
+            place,
+            typeable: place == Place::Plain && goes_there,
+            field: None,
+            el: Some(el),
+        }
+    }
+
+    /// Whether the last box says that the list `el` is, or is in, is its own.
+    fn owns(&self, el: &Com) -> bool {
+        // Slot 48 is get_CurrentControllerFor, slot 16 get_RawViewWalker.
+        let Some((lists, walker)) =
+            last_field().and_then(|(field, ..)| Some((field.get(48)?, self.0.get(16)?)))
+        else {
+            return false;
+        };
+        let mut count = 0i32;
+        // SAFETY: slot 3 is get_Length(this, *mut int).
+        unsafe {
+            lists.slot::<unsafe extern "system" fn(Raw, *mut i32) -> HRESULT>(3)(
+                lists.0, &mut count,
+            )
+        };
+        let lists: Vec<Com> = (0..count.min(4))
+            .filter_map(|i| {
+                let mut list: Raw = std::ptr::null_mut();
+                // SAFETY: slot 4 is GetElement(this, int, *mut Raw).
+                let hr = unsafe {
+                    lists.slot::<unsafe extern "system" fn(Raw, i32, *mut Raw) -> HRESULT>(4)(
+                        lists.0, i, &mut list,
+                    )
+                };
+                owned(hr, list)
+            })
+            .collect();
+        // The line with the focus, its group, and the list around them.
+        let mut at = Some(el.clone());
+        for _ in 0..4 {
+            let Some(here) = at else { break };
+            if lists.iter().any(|list| self.same(list, &here)) {
+                return true;
+            }
+            let mut parent: Raw = std::ptr::null_mut();
+            // SAFETY: slot 3 is GetParentElement(this, element, *mut Raw).
+            let hr = unsafe {
+                walker.slot::<unsafe extern "system" fn(Raw, Raw, *mut Raw) -> HRESULT>(3)(
+                    walker.0,
+                    here.0,
+                    &mut parent,
+                )
+            };
+            at = owned(hr, parent);
+        }
+        false
+    }
+
+    /// Whether `el` belongs to another window than `window`: it is what had
+    /// the focus in the window before, or of a program with no part in this
+    /// one (some windows show another program's inside them).
+    fn is_left_behind(&self, el: &Com, window: isize) -> bool {
+        let last = (LAST_SEEN.lock().unwrap().as_ref()).map(|(el, of)| (el.0.clone(), *of));
+        if last.is_some_and(|(last, of)| of != window && self.same(&last, el)) {
+            return true;
+        }
+        process(el).is_some_and(|pid| !takes_part(pid as u32, window as HWND))
+    }
+
+    fn same(&self, a: &Com, b: &Com) -> bool {
+        let mut yes = 0i32;
+        // SAFETY: slot 3 is CompareElements(this, el1, el2, *mut BOOL).
+        let hr = unsafe {
+            self.0
+                .slot::<unsafe extern "system" fn(Raw, Raw, Raw, *mut i32) -> HRESULT>(3)(
+                self.0.0, a.0, b.0, &mut yes,
+            )
+        };
+        hr >= 0 && yes != 0
+    }
+
+    /// What the last box in `window` was, when the focus is on `el`, which is
+    /// no box. `None` if there was none, or it is gone.
+    fn place_before(&self, el: &Com, window: isize) -> Option<Place> {
+        let (field, of, was) = last_field()?;
+        if of != window || !same_process(&field, el) {
+            return None;
+        }
+        match password(&field) {
+            Err(GONE) => None,
+            now if was || now == Ok(true) => Some(Place::Password),
+            Ok(_) => Some(Place::Plain),
+            Err(_) => Some(Place::Unclear),
         }
     }
 
@@ -435,24 +624,54 @@ impl Automation {
     }
 }
 
-fn is_password(el: &Com) -> bool {
+fn password(el: &Com) -> Result<bool, HRESULT> {
     let mut yes = 0i32;
     // SAFETY: slot 35 is get_CurrentIsPassword(this, *mut BOOL).
     let hr = unsafe {
         el.slot::<unsafe extern "system" fn(Raw, *mut i32) -> HRESULT>(35)(el.0, &mut yes)
     };
-    hr >= 0 && yes != 0
+    if hr >= 0 { Ok(yes != 0) } else { Err(hr) }
 }
 
-/// A reference of its own, so that no lock is held while another program is
-/// asked about it.
-fn last_field() -> Option<Com> {
-    LAST_FIELD.lock().unwrap().as_ref().map(|f| f.0.clone())
+/// UIA_E_ELEMENTNOTAVAILABLE: the element is no longer there.
+const GONE: HRESULT = 0x8004_0201_u32 as HRESULT;
+
+/// The last box, its window and whether it was for a password. A reference
+/// of its own, so that no lock is held while another program is asked.
+fn last_field() -> Option<(Com, isize, bool)> {
+    LAST_FIELD
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|f| (f.el.clone(), f.window, f.password))
 }
 
 /// Whether both say they belong to the same process.
 fn same_process(a: &Com, b: &Com) -> bool {
     process(a).is_some_and(|p| process(b) == Some(p))
+}
+
+/// Whether `window`, or a window inside it, is of the process `pid`.
+fn takes_part(pid: u32, window: HWND) -> bool {
+    unsafe extern "system" fn look(child: HWND, wanted: LPARAM) -> i32 {
+        // SAFETY: `wanted` is the pair below, alive while this runs.
+        let (pid, found) = unsafe { &mut *(wanted as *mut (u32, bool)) };
+        *found = owner(child) == *pid;
+        i32::from(!*found) // 0 stops the search
+    }
+    fn owner(window: HWND) -> u32 {
+        let mut pid = 0;
+        // SAFETY: plain query.
+        unsafe { GetWindowThreadProcessId(window, &mut pid) };
+        pid
+    }
+    if owner(window) == pid {
+        return true;
+    }
+    let mut wanted = (pid, false);
+    // SAFETY: the callback runs only during this call.
+    unsafe { EnumChildWindows(window, Some(look), &raw mut wanted as LPARAM) };
+    wanted.1
 }
 
 /// The id of the process `el` belongs to.
@@ -533,6 +752,11 @@ impl Focus {
                     || self.control_type == CONTROL_DOCUMENT && self.has_text
             }
         }
+    }
+
+    /// Whether this is a list, or a line of one, as opened under a box.
+    pub fn in_a_list(&self) -> bool {
+        IN_A_LIST.contains(&self.control_type)
     }
 }
 
