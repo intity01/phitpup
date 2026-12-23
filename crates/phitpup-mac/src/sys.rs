@@ -1,0 +1,267 @@
+//! The few system calls it takes: watching and posting keys (CoreGraphics),
+//! and the keyboard language (Text Input Sources).
+
+use std::ffi::{c_char, c_long, c_ulong, c_void};
+use std::ptr::{null, null_mut};
+
+use phitpup_core::model::Lang;
+
+pub type Ref = *const c_void;
+pub type Event = *mut c_void;
+pub type Callback = extern "C" fn(*mut c_void, u32, Event, *mut c_void) -> Event;
+
+pub const KEY_DOWN: u32 = 10;
+pub const LEFT_DOWN: u32 = 1;
+pub const RIGHT_DOWN: u32 = 3;
+pub const TAP_TIMED_OUT: u32 = 0xFFFF_FFFE;
+pub const TAP_OFF: u32 = 0xFFFF_FFFF;
+
+pub const SHIFT: u64 = 0x2_0000;
+pub const CONTROL: u64 = 0x4_0000;
+pub const OPTION: u64 = 0x8_0000;
+pub const COMMAND: u64 = 0x10_0000;
+
+pub const DELETE: u16 = 51;
+pub const SPACE: u16 = 49;
+
+const FIELD_KEYCODE: u32 = 9;
+const FIELD_USER_DATA: u32 = 42;
+/// On the events PhitPup posts, so that it does not take them for typing.
+const OURS: i64 = 0x5068_6974;
+/// The most UTF-16 units one key event carries.
+const CHUNK: usize = 20;
+
+#[link(name = "ApplicationServices", kind = "framework")]
+unsafe extern "C" {
+    fn AXIsProcessTrusted() -> u8;
+    fn CGEventTapCreate(
+        tap: u32,
+        place: u32,
+        options: u32,
+        mask: u64,
+        callback: Callback,
+        user: *mut c_void,
+    ) -> Ref;
+    fn CGEventTapEnable(tap: Ref, on: bool);
+    fn CGEventGetFlags(event: Event) -> u64;
+    fn CGEventSetFlags(event: Event, flags: u64);
+    fn CGEventGetIntegerValueField(event: Event, field: u32) -> i64;
+    fn CGEventSetIntegerValueField(event: Event, field: u32, value: i64);
+    fn CGEventKeyboardGetUnicodeString(
+        event: Event,
+        max: c_ulong,
+        len: *mut c_ulong,
+        text: *mut u16,
+    );
+    fn CGEventKeyboardSetUnicodeString(event: Event, len: c_ulong, text: *const u16);
+    fn CGEventCreateKeyboardEvent(source: Ref, key: u16, down: bool) -> Event;
+    fn CGEventPost(tap: u32, event: Event);
+}
+
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    static kCFRunLoopCommonModes: Ref;
+    fn CFRelease(r: Ref);
+    fn CFMachPortCreateRunLoopSource(allocator: Ref, port: Ref, order: c_long) -> Ref;
+    fn CFRunLoopGetCurrent() -> Ref;
+    fn CFRunLoopAddSource(run_loop: Ref, source: Ref, mode: Ref);
+    fn CFRunLoopRun();
+    fn CFArrayGetCount(array: Ref) -> c_long;
+    fn CFArrayGetValueAtIndex(array: Ref, i: c_long) -> Ref;
+    fn CFStringGetCString(s: Ref, buffer: *mut c_char, size: c_long, encoding: u32) -> u8;
+}
+
+#[link(name = "Carbon", kind = "framework")]
+unsafe extern "C" {
+    static kTISPropertyInputSourceID: Ref;
+    fn IsSecureEventInputEnabled() -> u8;
+    fn TISCreateInputSourceList(properties: Ref, all_installed: u8) -> Ref;
+    fn TISGetInputSourceProperty(source: Ref, key: Ref) -> Ref;
+    fn TISCopyCurrentKeyboardInputSource() -> Ref;
+    fn TISSelectInputSource(source: Ref) -> i32;
+    fn TISEnableInputSource(source: Ref) -> i32;
+}
+
+/// Whether the person has allowed PhitPup under Accessibility.
+pub fn allowed() -> bool {
+    // SAFETY: plain query.
+    unsafe { AXIsProcessTrusted() != 0 }
+}
+
+/// Whether a password field, here or in any app, keeps its keys to itself.
+/// macOS then sends them to no event tap at all.
+pub fn secure_input() -> bool {
+    // SAFETY: plain query.
+    unsafe { IsSecureEventInputEnabled() != 0 }
+}
+
+/// Shows every key and click to `callback` before the apps get it. Returns
+/// only if that is refused.
+pub fn watch(callback: Callback) -> Result<(), String> {
+    let mask = 1 << KEY_DOWN | 1 << LEFT_DOWN | 1 << RIGHT_DOWN;
+    // SAFETY: the tap lives as long as the program; the run loop is this
+    // thread's own.
+    unsafe {
+        let tap = CGEventTapCreate(1, 0, 0, mask, callback, null_mut());
+        if tap.is_null() {
+            return Err("macOS refused to show the keys; allow PhitPup under Accessibility".into());
+        }
+        TAP.store(tap.cast_mut(), std::sync::atomic::Ordering::Relaxed);
+        let source = CFMachPortCreateRunLoopSource(null(), tap, 0);
+        CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopCommonModes);
+        CGEventTapEnable(tap, true);
+        CFRunLoopRun();
+    }
+    Err("the run loop ended".into())
+}
+
+static TAP: std::sync::atomic::AtomicPtr<c_void> = std::sync::atomic::AtomicPtr::new(null_mut());
+
+/// macOS turns a tap off when it was slow once; this turns it on again.
+pub fn watch_again() {
+    let tap = TAP.load(std::sync::atomic::Ordering::Relaxed);
+    if !tap.is_null() {
+        // SAFETY: the tap made in `watch`, never released.
+        unsafe { CGEventTapEnable(tap, true) };
+    }
+}
+
+/// A key as a callback of [`watch`] gets it.
+pub struct Key {
+    pub code: u16,
+    pub flags: u64,
+    pub text: String,
+    /// Posted by PhitPup itself.
+    pub ours: bool,
+}
+
+impl Key {
+    /// `event` must be the key event the callback was given.
+    pub fn of(event: Event) -> Key {
+        let mut units = [0u16; CHUNK];
+        let mut len: c_ulong = 0;
+        // SAFETY: a live event from the callback, and a buffer of the size
+        // given.
+        unsafe {
+            CGEventKeyboardGetUnicodeString(event, CHUNK as c_ulong, &mut len, units.as_mut_ptr());
+            Key {
+                code: CGEventGetIntegerValueField(event, FIELD_KEYCODE) as u16,
+                flags: CGEventGetFlags(event),
+                text: String::from_utf16_lossy(&units[..(len as usize).min(CHUNK)]),
+                ours: CGEventGetIntegerValueField(event, FIELD_USER_DATA) == OURS,
+            }
+        }
+    }
+}
+
+/// Presses and lets go of a key. `text` is what it types, when not what the
+/// keyboard says.
+fn post(code: u16, flags: u64, text: Option<&[u16]>, ours: bool) {
+    for down in [true, false] {
+        // SAFETY: an event made here, posted, and released.
+        unsafe {
+            let event = CGEventCreateKeyboardEvent(null(), code, down);
+            if event.is_null() {
+                return;
+            }
+            CGEventSetFlags(event, flags);
+            if let Some(units) = text {
+                CGEventKeyboardSetUnicodeString(event, units.len() as c_ulong, units.as_ptr());
+            }
+            if ours {
+                CGEventSetIntegerValueField(event, FIELD_USER_DATA, OURS);
+            }
+            CGEventPost(1, event);
+            CFRelease(event);
+        }
+    }
+}
+
+/// A key pressed as if by the person, for the test.
+pub fn press(code: u16, flags: u64) {
+    post(code, flags, None, false);
+}
+
+/// Erases `delete` characters before the caret and types `insert`.
+pub fn replace(delete: usize, insert: &str) {
+    for _ in 0..delete {
+        post(DELETE, 0, None, true);
+    }
+    let units: Vec<u16> = insert.encode_utf16().collect();
+    // Every letter PhitPup types is one unit, so no pair is cut in two.
+    for part in units.chunks(CHUNK) {
+        post(0, 0, Some(part), true);
+    }
+}
+
+fn id_of(source: Ref) -> String {
+    const UTF8: u32 = 0x0800_0100;
+    let mut buffer = [0 as c_char; 256];
+    // SAFETY: a live input source; its id is a string it owns.
+    unsafe {
+        let id = TISGetInputSourceProperty(source, kTISPropertyInputSourceID);
+        if id.is_null() || CFStringGetCString(id, buffer.as_mut_ptr(), 256, UTF8) == 0 {
+            return String::new();
+        }
+        std::ffi::CStr::from_ptr(buffer.as_ptr())
+            .to_string_lossy()
+            .into_owned()
+    }
+}
+
+/// The keyboard in use, such as "com.apple.keylayout.Thai".
+pub fn keyboard() -> String {
+    // SAFETY: a copy of our own, released.
+    unsafe {
+        let source = TISCopyCurrentKeyboardInputSource();
+        if source.is_null() {
+            return String::new();
+        }
+        let id = id_of(source);
+        CFRelease(source);
+        id
+    }
+}
+
+fn fits(id: &str, lang: Lang) -> bool {
+    let Some(name) = id.strip_prefix("com.apple.keylayout.") else {
+        return false;
+    };
+    match lang {
+        Lang::Thai => name.starts_with("Thai"),
+        Lang::English => matches!(name, "US" | "ABC" | "British" | "USExtended"),
+    }
+}
+
+/// Does `act` to the first keyboard for `lang`, among those turned on or
+/// among all that macOS has.
+fn with_keyboard(lang: Lang, all: bool, act: unsafe extern "C" fn(Ref) -> i32) -> bool {
+    // SAFETY: the list is ours until released, and its entries with it.
+    unsafe {
+        let list = TISCreateInputSourceList(null(), u8::from(all));
+        if list.is_null() {
+            return false;
+        }
+        let found = (0..CFArrayGetCount(list))
+            .map(|i| CFArrayGetValueAtIndex(list, i))
+            .find(|s| fits(&id_of(*s), lang));
+        let done = found.is_some_and(|s| act(s) == 0);
+        CFRelease(list);
+        done
+    }
+}
+
+/// Goes on typing in `lang`. Only on the main thread. False if the person
+/// has no such keyboard turned on.
+pub fn switch_to(lang: Lang) -> bool {
+    fits(&keyboard(), lang) || with_keyboard(lang, false, TISSelectInputSource)
+}
+
+/// Turns the Thai keyboard on, for a Mac that is only for testing.
+pub fn enable_thai() -> Result<(), String> {
+    if with_keyboard(Lang::Thai, true, TISEnableInputSource) {
+        Ok(())
+    } else {
+        Err("this Mac has no Thai keyboard to turn on".into())
+    }
+}

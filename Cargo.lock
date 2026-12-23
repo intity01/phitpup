@@ -18,6 +18,13 @@ name = "phitpup-core"
 version = "0.4.13"
 
 [[package]]
+name = "phitpup-mac"
+version = "0.4.13"
+dependencies = [
+ "phitpup-core",
+]
+
+[[package]]
 name = "phitpup-update"
 version = "0.4.13"
 dependencies = [

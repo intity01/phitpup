@@ -1,0 +1,10 @@
+[package]
+name = "phitpup-mac"
+description = "ผิดปุ๊บ: fix text typed with the wrong keyboard layout (Thai ⇄ English) on macOS (a trial)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+phitpup-core = { path = "../phitpup-core" }

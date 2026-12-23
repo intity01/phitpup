@@ -1,0 +1,44 @@
+# The Mac trial: built, tested on a real Mac by typing into TextEdit, and
+# packed for people to try. Nothing here is a release.
+name: macOS trial
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/macos-**"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TARGET_DIR: target
+  CARGO_TERM_COLOR: always
+
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install  # the version in rust-toolchain.toml
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: cargo clippy -p phitpup-core -p phitpup-mac --all-targets -- -D warnings
+      - run: cargo test -p phitpup-core -p phitpup-mac
+      - name: Build for both kinds of Mac
+        run: |
+          for t in aarch64 x86_64; do cargo build --release -p phitpup-mac --target $t-apple-darwin; done
+          crates/phitpup-mac/bundle.sh dist
+      - name: Type into TextEdit
+        run: |
+          dist/PhitPup.app/Contents/MacOS/phitpup-mac thai
+          dist/PhitPup.app/Contents/MacOS/phitpup-mac test
+      - name: Picture of the screen
+        if: always()
+        run: screencapture -x dist/screen.png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: phitpup-mac-trial
+          path: |
+            dist/PhitPup-mac-trial.zip
+            dist/screen.png

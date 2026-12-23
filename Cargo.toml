@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/phitpup-core", "crates/phitpup", "crates/phitpup-update", "crates/phitpup-web", "xtask"]
+members = ["crates/phitpup-core", "crates/phitpup", "crates/phitpup-update", "crates/phitpup-web", "crates/phitpup-mac", "xtask"]
 default-members = ["crates/phitpup-core", "crates/phitpup", "crates/phitpup-update"]
 
 [workspace.package]
