@@ -3,6 +3,7 @@
 use std::sync::{Mutex, OnceLock};
 
 use phitpup_core::fix::Edit;
+use phitpup_core::model::Lang;
 use phitpup_core::{Detector, Fixer, Layout};
 
 use crate::sys::{self, Event, Key};
@@ -10,6 +11,8 @@ use crate::sys::{self, Event, Key};
 struct App {
     detector: Detector,
     fixer: Mutex<Fixer>,
+    /// The language to go on in, once the fix is on its way.
+    next: Mutex<Option<Lang>>,
     auto: bool,
 }
 
@@ -25,10 +28,18 @@ pub fn run(auto: bool) -> Result<(), String> {
         // To do: read the two keyboards that are turned on (UCKeyTranslate).
         detector: Detector::new(&Layout::us_qwerty(), &Layout::kedmanee()),
         fixer: Mutex::new(Fixer::new()),
+        next: Mutex::new(None),
         auto,
     });
     eprintln!("[phitpup] ready (auto: {auto})");
-    sys::watch(on_event)
+    sys::watch(on_event, after_event)
+}
+
+fn after_event() {
+    let next = APP.get().and_then(|app| app.next.lock().unwrap().take());
+    if let Some(lang) = next.filter(|lang| !sys::switch_to(*lang)) {
+        eprintln!("[phitpup] no {lang:?} keyboard is turned on");
+    }
 }
 
 /// What to do with a key.
@@ -41,7 +52,7 @@ enum Do {
 }
 
 extern "C" fn on_event(
-    _proxy: *mut std::ffi::c_void,
+    proxy: *mut std::ffi::c_void,
     kind: u32,
     event: Event,
     _user: *mut std::ffi::c_void,
@@ -61,7 +72,7 @@ extern "C" fn on_event(
         }
     }
     let key = Key::of(event);
-    let Some(app) = APP.get().filter(|_| !key.ours) else {
+    let Some(app) = APP.get() else {
         return event;
     };
     if sys::secure_input() {
@@ -83,10 +94,8 @@ extern "C" fn on_event(
                 edit.insert.chars().count(),
                 edit.switch_to
             );
-            sys::replace(edit.delete, &edit.insert);
-            if !sys::switch_to(edit.switch_to) {
-                eprintln!("[phitpup] no {:?} keyboard is turned on", edit.switch_to);
-            }
+            sys::replace(proxy, edit.delete, &edit.insert);
+            *app.next.lock().unwrap() = Some(edit.switch_to);
             std::ptr::null_mut()
         }
     }
@@ -134,7 +143,6 @@ mod tests {
             code,
             flags,
             text: text.into(),
-            ours: false,
         }
     }
 

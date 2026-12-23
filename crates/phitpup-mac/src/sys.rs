@@ -23,11 +23,9 @@ pub const COMMAND: u64 = 0x10_0000;
 
 pub const DELETE: u16 = 51;
 pub const SPACE: u16 = 49;
+const SHIFT_KEY: u16 = 56;
 
 const FIELD_KEYCODE: u32 = 9;
-const FIELD_USER_DATA: u32 = 42;
-/// On the events PhitPup posts, so that it does not take them for typing.
-const OURS: i64 = 0x5068_6974;
 /// The most UTF-16 units one key event carries.
 const CHUNK: usize = 20;
 
@@ -48,7 +46,6 @@ unsafe extern "C" {
     fn CGEventGetFlags(event: Event) -> u64;
     fn CGEventSetFlags(event: Event, flags: u64);
     fn CGEventGetIntegerValueField(event: Event, field: u32) -> i64;
-    fn CGEventSetIntegerValueField(event: Event, field: u32, value: i64);
     fn CGEventKeyboardGetUnicodeString(
         event: Event,
         max: c_ulong,
@@ -58,16 +55,18 @@ unsafe extern "C" {
     fn CGEventKeyboardSetUnicodeString(event: Event, len: c_ulong, text: *const u16);
     fn CGEventCreateKeyboardEvent(source: Ref, key: u16, down: bool) -> Event;
     fn CGEventPost(tap: u32, event: Event);
+    fn CGEventTapPostEvent(proxy: *mut c_void, event: Event);
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
     static kCFRunLoopCommonModes: Ref;
+    static kCFRunLoopDefaultMode: Ref;
     fn CFRelease(r: Ref);
     fn CFMachPortCreateRunLoopSource(allocator: Ref, port: Ref, order: c_long) -> Ref;
     fn CFRunLoopGetCurrent() -> Ref;
     fn CFRunLoopAddSource(run_loop: Ref, source: Ref, mode: Ref);
-    fn CFRunLoopRun();
+    fn CFRunLoopRunInMode(mode: Ref, seconds: f64, return_after_one: u8) -> i32;
     fn CFGetTypeID(r: Ref) -> c_ulong;
     fn CFStringGetTypeID() -> c_ulong;
     fn CFStringCreateWithCString(allocator: Ref, s: *const c_char, encoding: u32) -> Ref;
@@ -100,9 +99,10 @@ pub fn secure_input() -> bool {
     unsafe { IsSecureEventInputEnabled() != 0 }
 }
 
-/// Shows every key and click to `callback` before the apps get it. Returns
-/// only if that is refused.
-pub fn watch(callback: Callback) -> Result<(), String> {
+/// Shows every key and click to `callback` before the apps get it, and calls
+/// `after` once each has been let go: the Mac's keys wait for `callback`, so
+/// what may be slow belongs in `after`. Returns only if that is refused.
+pub fn watch(callback: Callback, after: fn()) -> Result<(), String> {
     let mask = 1 << KEY_DOWN | 1 << LEFT_DOWN | 1 << RIGHT_DOWN;
     // SAFETY: the tap lives as long as the program; the run loop is this
     // thread's own.
@@ -115,7 +115,10 @@ pub fn watch(callback: Callback) -> Result<(), String> {
         let source = CFMachPortCreateRunLoopSource(null(), tap, 0);
         CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopCommonModes);
         CGEventTapEnable(tap, true);
-        CFRunLoopRun();
+        const FINISHED: i32 = 1;
+        while CFRunLoopRunInMode(kCFRunLoopDefaultMode, 60.0, 1) != FINISHED {
+            after();
+        }
     }
     Err("the run loop ended".into())
 }
@@ -136,8 +139,6 @@ pub struct Key {
     pub code: u16,
     pub flags: u64,
     pub text: String,
-    /// Posted by PhitPup itself.
-    pub ours: bool,
 }
 
 impl Key {
@@ -153,49 +154,65 @@ impl Key {
                 code: CGEventGetIntegerValueField(event, FIELD_KEYCODE) as u16,
                 flags: CGEventGetFlags(event),
                 text: String::from_utf16_lossy(&units[..(len as usize).min(CHUNK)]),
-                ours: CGEventGetIntegerValueField(event, FIELD_USER_DATA) == OURS,
             }
         }
     }
 }
 
-/// Presses and lets go of a key. `text` is what it types, when not what the
-/// keyboard says.
-fn post(code: u16, flags: u64, text: Option<&[u16]>, ours: bool) {
-    for down in [true, false] {
-        // SAFETY: an event made here, posted, and released.
-        unsafe {
-            let event = CGEventCreateKeyboardEvent(null(), code, down);
-            if event.is_null() {
-                return;
-            }
-            CGEventSetFlags(event, flags);
-            if let Some(units) = text {
-                CGEventKeyboardSetUnicodeString(event, units.len() as c_ulong, units.as_ptr());
-            }
-            if ours {
-                CGEventSetIntegerValueField(event, FIELD_USER_DATA, OURS);
-            }
-            CGEventPost(1, event);
-            CFRelease(event);
+/// Makes a key event, hands it to `send`, and releases it. `text` is what it
+/// types, when not what the keyboard says.
+fn event(code: u16, down: bool, flags: u64, text: Option<&[u16]>, send: impl Fn(Event)) {
+    // SAFETY: an event made here and released.
+    unsafe {
+        let event = CGEventCreateKeyboardEvent(null(), code, down);
+        if event.is_null() {
+            return;
         }
+        CGEventSetFlags(event, flags);
+        if let Some(units) = text {
+            CGEventKeyboardSetUnicodeString(event, units.len() as c_ulong, units.as_ptr());
+        }
+        send(event);
+        CFRelease(event);
     }
 }
 
-/// A key pressed as if by the person, for the test.
-pub fn press(code: u16, flags: u64) {
-    post(code, flags, None, false);
+/// A key pressed as if by the person, for the test: with Shift held down
+/// around it, if asked. A flag alone would leave the Mac thinking that Shift
+/// is still down.
+pub fn press(code: u16, shift: bool) {
+    let flags = if shift { SHIFT } else { 0 };
+    // SAFETY: a live event.
+    let post = |code, down, flags| event(code, down, flags, None, |e| unsafe { CGEventPost(1, e) });
+    if shift {
+        post(SHIFT_KEY, true, SHIFT);
+    }
+    post(code, true, flags);
+    post(code, false, flags);
+    if shift {
+        post(SHIFT_KEY, false, 0);
+    }
 }
 
-/// Erases `delete` characters before the caret and types `insert`.
-pub fn replace(delete: usize, insert: &str) {
+/// Erases `delete` characters before the caret and types `insert`, in place
+/// of the key that the callback of [`watch`] was given `proxy` for. They go
+/// to the app from there, ahead of any later key, and are not seen again.
+pub fn replace(proxy: *mut c_void, delete: usize, insert: &str) {
+    let post = |code, text: Option<&[u16]>| {
+        for down in [true, false] {
+            // SAFETY: a live event, and the proxy of the callback running now.
+            event(code, down, 0, text, |e| unsafe {
+                CGEventTapPostEvent(proxy, e)
+            });
+        }
+    };
     for _ in 0..delete {
-        post(DELETE, 0, None, true);
+        post(DELETE, None);
     }
     let units: Vec<u16> = insert.encode_utf16().collect();
     // Every letter PhitPup types is one unit, so no pair is cut in two.
     for part in units.chunks(CHUNK) {
-        post(0, 0, Some(part), true);
+        post(0, Some(part));
     }
 }
 

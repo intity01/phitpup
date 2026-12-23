@@ -99,13 +99,13 @@ fn holds(expected: &str) -> Result<(), String> {
 
 fn hello() {
     for code in HELLO {
-        sys::press(code, 0);
+        sys::press(code, false);
         pause(40);
     }
 }
 
 fn fix_key() {
-    sys::press(sys::DELETE, sys::SHIFT);
+    sys::press(sys::DELETE, true);
 }
 
 fn by_hand() -> Result<(), String> {
@@ -124,25 +124,25 @@ fn goes_on_in_thai() -> Result<(), String> {
     fix_key();
     holds("สวัสดี")?;
     // The same key again: l on the English keyboard, ส on the Thai one.
-    sys::press(HELLO[0], 0);
+    sys::press(HELLO[0], false);
     holds("สวัสดีส")
 }
 
 fn on_space() -> Result<(), String> {
     fresh()?;
     hello();
-    sys::press(sys::SPACE, 0);
+    sys::press(sys::SPACE, false);
     holds("สวัสดี ")
 }
 
 fn nothing_to_fix() -> Result<(), String> {
     fresh()?;
     // "a", an arrow, then the key: a plain Delete.
-    sys::press(0, 0);
+    sys::press(0, false);
     pause(100);
-    sys::press(123, 0);
+    sys::press(123, false);
     pause(100);
-    sys::press(124, 0);
+    sys::press(124, false);
     pause(100);
     fix_key();
     holds("")
