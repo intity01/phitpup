@@ -277,7 +277,7 @@ fn current() -> Option<(String, String, &'static str)> {
     })
 }
 
-fn badge(s: &phitpup_core::Suggestion) -> &'static str {
+pub(crate) fn badge(s: &phitpup_core::Suggestion) -> &'static str {
     use phitpup_core::Kind;
     match (s.kind, s.edit.switch_to) {
         (Kind::Layout, Lang::Thai) => "TH",

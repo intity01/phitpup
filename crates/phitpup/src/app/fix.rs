@@ -201,7 +201,7 @@ fn erase_count(erase: &str) -> usize {
     }
 }
 
-fn switch_to(lang: Lang) {
+pub(crate) fn switch_to(lang: Lang) {
     let app = APP.get().unwrap();
     let hkl = match lang {
         Lang::Thai => app.thai,

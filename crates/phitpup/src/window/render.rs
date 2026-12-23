@@ -3,16 +3,16 @@ use phitpup_core::icon::Tone;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CreateCompatibleDC, CreateDIBSection,
-    DIB_RGB_COLORS, DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE,
-    DT_TOP, DT_VCENTER, DT_WORDBREAK, DeleteDC, DeleteObject, DrawTextW, EndPaint, GdiFlush,
-    GetTextExtentPoint32W, HBITMAP, HDC, HGDIOBJ, InvalidateRect, PAINTSTRUCT, SRCCOPY,
+    DIB_RGB_COLORS, DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOCLIP, DT_NOPREFIX,
+    DT_SINGLELINE, DT_TOP, DT_VCENTER, DT_WORDBREAK, DeleteDC, DeleteObject, DrawTextW, EndPaint,
+    GdiFlush, GetTextExtentPoint32W, HBITMAP, HDC, HGDIOBJ, InvalidateRect, PAINTSTRUCT, SRCCOPY,
     SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect;
 
 use super::pages::{build, config};
 use super::pixels::{pack, paint_box, paint_logo, paint_pen};
-use super::theme::{F, Fonts, LEFT, Palette, R, RIGHT, Rgb, WIDTH, wrap};
+use super::theme::{F, Fonts, LEFT, Palette, R, RIGHT, ROW, Rgb, WIDTH, wrap};
 use super::{Hit, Win, with};
 use crate::blend::mix;
 
@@ -112,6 +112,10 @@ impl Builder<'_> {
     }
 
     pub(super) fn text(&mut self, r: R, s: &str, f: F, c: Rgb, flags: u32) {
+        // DrawTextW crashes on an empty text, whose pointer points nowhere.
+        if s.is_empty() {
+            return;
+        }
         self.texts.push(Text {
             r,
             s: s.encode_utf16().collect(),
@@ -189,47 +193,98 @@ impl Builder<'_> {
         self.fill(R::new(r.x, r.y + r.h - 1.0, r.w, 1.0), 0.0, p.border);
     }
 
-    /// A settings card `h` high with a title and a caption centred
-    /// in its top `head` units. With `hit`, the whole card is clickable.
-    /// Returns the vertical centre of the head, for the control on the right.
+    /// One setting, [`ROW`] high, with a title and a caption. With `hit`,
+    /// all of it is clickable. Returns its vertical centre, for the control
+    /// on the right, and whether the mouse is over it.
     pub(super) fn row(
         &mut self,
         y: f32,
-        h: f32,
-        head: f32,
         title: &str,
         caption: &str,
         hit: Option<Hit>,
     ) -> (f32, bool) {
         let p = self.pal;
-        let r = R::new(LEFT, y, WIDTH, h);
+        let r = R::new(LEFT, y, WIDTH, ROW);
         let hovered = hit.is_some_and(|hit| self.hit(r, hit));
         self.card(r, hovered);
-        let cy = y + head / 2.0;
+        let cy = y + ROW / 2.0;
         let x = LEFT + 8.0;
-        let tw = WIDTH - 8.0 - 220.0;
-        if caption.is_empty() {
-            // A setting without a caption keeps its strong title; the short
-            // label rows on About (52 px) stay regular.
-            let font = if head >= 60.0 { F::Strong } else { F::Body };
-            self.text(R::new(x, cy - 10.0, tw, 20.0), title, font, p.text, LINE);
-        } else {
-            self.text(
-                R::new(x, cy - 19.0, tw, 20.0),
-                title,
-                F::Strong,
-                p.text,
-                LINE,
-            );
-            self.text(
-                R::new(x, cy + 1.0, tw, 18.0),
-                caption,
-                F::Caption,
-                p.sub,
-                LINE,
-            );
+        let tw = WIDTH - 8.0 - 200.0;
+        let ty = if caption.is_empty() { 10.0 } else { 19.0 };
+        self.text(R::new(x, cy - ty, tw, 20.0), title, F::Strong, p.text, LINE);
+        if !caption.is_empty() {
+            let r = R::new(x, cy + 1.0, tw, 18.0);
+            self.text(r, caption, F::Caption, p.sub, LINE);
         }
         (cy, hovered)
+    }
+
+    /// A setting that is on or off; returns the y below it.
+    pub(super) fn switch(&mut self, y: f32, title: &str, caption: &str, hit: Hit, on: bool) -> f32 {
+        let (cy, hovered) = self.row(y, title, caption, Some(hit));
+        self.toggle(cy, on, hovered);
+        y + ROW
+    }
+
+    /// The box around the choice that is on: in ink, as the pen is for
+    /// corrections and for the page that is open.
+    pub(super) fn chosen(&mut self, r: R, rad: f32) {
+        let c = self.pal.text;
+        self.shapes.push(Shape::Stroke {
+            r,
+            rad,
+            width: 2.0,
+            c,
+        });
+    }
+
+    /// Underlined words that go somewhere; returns where they end.
+    pub(super) fn link(&mut self, x: f32, y: f32, label: &str, hit: Hit) -> f32 {
+        let p = self.pal;
+        let w = self.width(F::Caption, label);
+        let hovered = self.hit(R::new(x - 4.0, y, w + 8.0, 24.0), hit);
+        let ink = if hovered { p.pen_text } else { p.text };
+        self.text(R::new(x, y, w + 2.0, 24.0), label, F::Caption, ink, LINE);
+        self.fill(R::new(x, y + 20.0, w, 1.0), 0.0, ink);
+        x + w
+    }
+
+    /// A line to write on, not a box, with what is written or a `hint`.
+    pub(super) fn field(&mut self, r: R, written: &str, hint: &str, focused: bool, caret: bool) {
+        let p = self.pal;
+        let hovered = self.hit(r, Hit::Input);
+        self.input = Some(r);
+        if hovered || focused {
+            self.fill(r, 4.0, p.card_hover);
+        }
+        let (h, c) = if focused { (2.0, p.text) } else { (1.0, p.sub) };
+        self.fill(R::new(r.x, r.y + r.h - h, r.w, h), h / 2.0, c);
+        let tx = r.x + 12.0;
+        let (s, c) = if written.is_empty() {
+            (hint, p.sub)
+        } else {
+            (written, p.text)
+        };
+        let room = r.w - 24.0;
+        self.text(R::new(tx, r.y, room, r.h), s, F::Word, c, LINE);
+        if focused && caret {
+            let cx = tx + self.width(F::Word, written).min(room);
+            self.fill(R::new(cx, r.y + 9.0, 1.0, 18.0), 0.0, p.text);
+        }
+    }
+
+    /// A slip struck through in pen; returns where it ends.
+    pub(super) fn struck(&mut self, x: f32, cy: f32, word: &str) -> f32 {
+        let p = self.pal;
+        let w = self.width(F::Word, word);
+        let r = R::new(x, cy - 12.0, w + 2.0, 24.0);
+        self.text(r, word, F::Word, p.sub, LINE);
+        self.pen(
+            vec![(x - 2.0, cy + 1.5), (x + w + 2.0, cy - 0.5)],
+            1.6,
+            p.accent,
+        );
+        x + w
     }
 
     /// A box on the right, ticked in pen when on.
@@ -279,14 +334,20 @@ impl Builder<'_> {
         }
     }
 
+    fn cap_width(&self, cap: &str) -> f32 {
+        (self.width(F::Key, cap) + 18.0).max(30.0)
+    }
+
+    pub(super) fn caps_width(&self, caps: &[String]) -> f32 {
+        let gaps = 6.0 * (caps.len() as f32 - 1.0);
+        caps.iter().map(|c| self.cap_width(c)).sum::<f32>() + gaps
+    }
+
     /// Keycaps ending at `right`; returns where they start.
     pub(super) fn keycaps(&mut self, right: f32, cy: f32, caps: &[String], muted: bool) -> f32 {
         let p = self.pal;
-        let widths: Vec<f32> = caps
-            .iter()
-            .map(|c| (self.width(F::Key, c) + 18.0).max(30.0))
-            .collect();
-        let total = widths.iter().sum::<f32>() + 6.0 * (caps.len() as f32 - 1.0);
+        let widths: Vec<f32> = caps.iter().map(|c| self.cap_width(c)).collect();
+        let total = self.caps_width(caps);
         let mut x = right - total;
         let start = x;
         for (cap, w) in caps.iter().zip(widths) {
@@ -306,20 +367,18 @@ impl Builder<'_> {
             s,
             F::Title,
             self.pal.text,
-            LINE,
+            LINE | DT_NOCLIP,
         );
-        y + 56.0
+        y + 48.0
     }
 
+    /// A heading above a group of settings. Not clipped: a Thai vowel such
+    /// as the one in โปรแกรม starts a little left of its place.
     pub(super) fn section(&mut self, y: f32, s: &str) -> f32 {
-        self.text(
-            R::new(LEFT, y, WIDTH, 20.0),
-            s,
-            F::Strong,
-            self.pal.text,
-            LINE,
-        );
-        y + 28.0
+        let c = self.pal.text;
+        let r = R::new(LEFT + 8.0, y + 16.0, WIDTH - 8.0, 26.0);
+        self.text(r, s, F::Head, c, LINE | DT_NOCLIP);
+        y + 44.0
     }
 }
 

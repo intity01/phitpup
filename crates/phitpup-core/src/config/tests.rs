@@ -312,3 +312,40 @@ fn list_handles_escapes_and_rejects_malformed_arrays() {
         assert_eq!(list(bad), None, "expected {bad} to be rejected");
     }
 }
+
+#[test]
+fn every_remembered_word_can_be_seen_and_forgotten() {
+    let mut c = Config {
+        learn_auto: true,
+        learn_own: true,
+        ..Config::default()
+    };
+    assert!(!c.has_words());
+    c.dismiss("covid");
+    c.dismiss("COVID");
+    c.accepted("l;ylfu", true);
+    c.passed("jira");
+    assert_eq!(
+        c.counting(),
+        [
+            ("covid".into(), Count::Hidden, 2),
+            ("l;ylfu".into(), Count::Taken, 1),
+            ("jira".into(), Count::Passed, 1),
+        ]
+    );
+    c.forget_count("covid", Count::Hidden);
+    assert_eq!(c.counting().len(), 2);
+    c.ignore("gdp");
+    c.learn_word("muj");
+    c.own_words.push("rust".into());
+    c.auto_words.push("ok".into());
+    // Every list of words the file can hold is empty afterwards.
+    c.forget_words();
+    assert!(!c.has_words());
+    let expected = Config {
+        learn_auto: true,
+        learn_own: true,
+        ..Config::default()
+    };
+    assert_eq!(c, expected);
+}

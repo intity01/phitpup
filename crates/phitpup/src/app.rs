@@ -23,6 +23,7 @@ use crate::{bubble, clipboard, context, edit, hook, inject, layout, power, setti
 
 mod fix;
 
+pub(crate) use fix::switch_to;
 use fix::*;
 
 /// Posted by the hook to the worker: the user pressed Shift+Backspace.
