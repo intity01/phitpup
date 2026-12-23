@@ -125,12 +125,12 @@ impl Sim {
                     .fixer
                     .accept(&s)
                     .ok_or("the fix could not be applied")?;
-                self.apply(e.delete, &e.insert, e.switch_to);
+                self.apply(e.delete(), &e.insert, e.switch_to);
             }
             Step::Press(Press::Space) if scene.mode == "auto" => {
                 match self.fixer.auto(&self.det, " ", |_| false, &[]) {
                     Some(e) => {
-                        self.apply(e.delete, &e.insert, e.switch_to);
+                        self.apply(e.delete(), &e.insert, e.switch_to);
                         self.offer = None;
                         self.notes.push(format!("fixed on Space: {:?}", e.insert));
                     }
@@ -159,7 +159,7 @@ impl Sim {
                     .fixer
                     .hotkey(&self.det)
                     .ok_or("the hotkey would fix nothing")?;
-                self.apply(e.delete, &e.insert, e.switch_to);
+                self.apply(e.delete(), &e.insert, e.switch_to);
             }
             Step::Press(Press::Caps) => self.caps = !self.caps,
             Step::Hold(_) | Step::Tray | Step::MenuRow(_) | Step::Click => {}

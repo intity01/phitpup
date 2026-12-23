@@ -27,7 +27,10 @@ use crate::model::Lang;
 use crate::{Detector, Direction, Thresholds, thai, typo};
 
 mod act;
+mod held;
 mod words;
+
+pub use held::{held, may_be_refused};
 
 use words::*;
 
@@ -38,11 +41,20 @@ pub const MAX_WORDS: usize = 8;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Edit {
-    /// Characters (code points) to erase with Backspace.
-    pub delete: usize,
+    /// The text before the caret this edit erases, as it was typed. The
+    /// field may hold less of it (see [`held`]).
+    pub erase: String,
     pub insert: String,
     /// Keyboard layout to switch to afterwards, so typing continues correctly.
     pub switch_to: Lang,
+}
+
+impl Edit {
+    /// Characters (code points) to erase with Backspace, if the field holds
+    /// all of [`erase`](Self::erase).
+    pub fn delete(&self) -> usize {
+        self.erase.chars().count()
+    }
 }
 
 /// What kind of slip a suggestion fixes.
@@ -235,13 +247,12 @@ impl Fixer {
         }
         let start = last_word(&self.buf)?;
         let word: String = self.buf[start..].iter().collect();
-        let delete = self.buf.len() - start;
         if let Some((direction, converted)) =
             judge(detector, &word, detector.thresholds, learned, true)
         {
             return Some(Suggestion {
                 edit: Edit {
-                    delete,
+                    erase: word.clone(),
                     insert: converted,
                     switch_to: target(direction),
                 },
@@ -252,7 +263,7 @@ impl Fixer {
         if let Some((insert, switch_to, kind)) = self.other_slip(&word) {
             return Some(Suggestion {
                 edit: Edit {
-                    delete,
+                    erase: word.clone(),
                     insert,
                     switch_to,
                 },
@@ -269,7 +280,7 @@ impl Fixer {
             return Some(Suggestion {
                 word: self.buf[self.buf.len() - n..].iter().collect(),
                 edit: Edit {
-                    delete: n,
+                    erase: self.buf[self.buf.len() - n..].iter().collect(),
                     insert,
                     switch_to: lang,
                 },
@@ -280,7 +291,7 @@ impl Fixer {
         Some(Suggestion {
             word: self.buf[self.buf.len() - n..].iter().collect(),
             edit: Edit {
-                delete: n,
+                erase: self.buf[self.buf.len() - n..].iter().collect(),
                 insert,
                 switch_to: Lang::English,
             },

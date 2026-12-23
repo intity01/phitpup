@@ -30,6 +30,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 const GRACE_MS: u32 = 400;
 const SPACING_MS: u32 = 2000; // at most one re-hook this often
 const WATCHDOG_MS: u32 = 500;
+/// While typing, the hook goes back to the front at most this often: often
+/// enough to beat a program just started, too seldom to fight one that does
+/// the same.
+const FRONT_MS: u32 = 1000;
+const WM_FRONT: u32 = WM_APP + 22;
 /// Test builds answer the keyboard hook calls (and remove the hook with
 /// `PHITPUP_E2E_DROP_HOOK` on F23) for `cargo xtask e2e resume`.
 const WM_HOOK_CALLS: u32 = WM_APP + 20;
@@ -49,6 +54,9 @@ static RAW_KEY: AtomicU32 = AtomicU32::new(0);
 static REARMED: AtomicU32 = AtomicU32::new(0);
 static DISPLAY: AtomicU32 = AtomicU32::new(1);
 static WINDOW: AtomicPtr<std::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
+/// The hidden window, for [`typing`], and when it last asked.
+static OWNER: AtomicPtr<std::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
+static FRONT: AtomicU32 = AtomicU32::new(0);
 static HOOK_CALLS: AtomicU32 = AtomicU32::new(0);
 
 /// What the watchdog looks at, in `GetTickCount` ms (`input`: any kind).
@@ -100,6 +108,22 @@ pub fn key_seen(vk: u32, down: bool) {
     }
 }
 
+/// Called by the keyboard hook for a letter typed into a text box: sees to it
+/// that PhitPup's hook is asked before other programs' (`hook::to_front`),
+/// once the hook has returned.
+pub fn typing() {
+    let t = now();
+    if t.wrapping_sub(FRONT.load(Ordering::Relaxed)) < FRONT_MS {
+        return;
+    }
+    let window = OWNER.load(Ordering::Relaxed);
+    if !window.is_null() {
+        FRONT.store(t, Ordering::Relaxed);
+        // SAFETY: a plain post to this thread's own window.
+        unsafe { PostMessageW(window, WM_FRONT, 0, 0) };
+    }
+}
+
 /// `PHITPUP_E2E_NO_REARM`: test builds never hook again (the e2e's control).
 fn test_no_rearm() -> bool {
     cfg!(debug_assertions) && std::env::var_os("PHITPUP_E2E_NO_REARM").is_some()
@@ -136,6 +160,7 @@ pub fn start() {
             debug!("no power window: the hook is not watched");
             return;
         }
+        OWNER.store(hwnd, Ordering::Relaxed);
         RegisterSuspendResumeNotification(hwnd, DEVICE_NOTIFY_WINDOW_HANDLE);
         RegisterPowerSettingNotification(
             hwnd,
@@ -206,6 +231,7 @@ fn watchdog() {
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
         WM_TIMER => watchdog(),
+        WM_FRONT if !test_no_rearm() => crate::hook::to_front(),
         WM_INPUT => {
             // SAFETY: plain query of the message being handled.
             RAW_KEY.store(unsafe { GetMessageTime() } as u32, Ordering::Relaxed);

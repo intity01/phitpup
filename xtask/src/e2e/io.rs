@@ -4,7 +4,7 @@ use super::*;
 
 // ------------------------------------------------------------ keys
 
-fn key(vk: u16, up: bool) -> INPUT {
+pub(super) fn key(vk: u16, up: bool) -> INPUT {
     INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {

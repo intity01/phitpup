@@ -66,6 +66,17 @@ impl Run {
                 }
                 NOFIELD_TITLE.to_string()
             }
+            Target::Keys(popup) => {
+                let page = self.dir.join("e2e-keys.html");
+                std::fs::write(&page, keys::PAGE).map_err(|e| format!("e2e-keys.html: {e}"))?;
+                let url = page.display().to_string().replace('\\', "/");
+                let hash = if *popup { "#popup" } else { "" };
+                let args = format!("--new-window --no-first-run \"file:///{url}{hash}\"");
+                if !detached(&self.browser, &args) {
+                    return Err("could not start the browser".into());
+                }
+                keys::TITLE.to_string()
+            }
             Target::Window(title) => title.clone(),
         };
         let mut hwnd: HWND = std::ptr::null_mut();
@@ -80,7 +91,10 @@ impl Run {
         self.window = Some(hwnd);
         std::thread::sleep(Duration::from_millis(1500));
         front(hwnd)?;
-        if matches!(self.target, Target::Edge | Target::NoField) {
+        if matches!(
+            self.target,
+            Target::Edge | Target::NoField | Target::Keys(_)
+        ) {
             // The focus may be in the address bar: click into the text box,
             // which fills the middle of the page.
             click_middle(hwnd);

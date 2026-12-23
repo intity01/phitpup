@@ -70,6 +70,17 @@ fn focused() -> Option<HWND> {
     }
 }
 
+/// Whether something is selected in the focused edit box. `None` if the
+/// focus is not in one, or its text is too long for its answer to be sure.
+pub fn selected() -> Option<bool> {
+    let hwnd = focused()?;
+    if ask(hwnd, WM_GETTEXTLENGTH, 0, 0)? > MAX_UNITS {
+        return None;
+    }
+    let sel = ask(hwnd, EM_GETSEL, 0, 0)?;
+    Some(sel & 0xFFFF != (sel >> 16) & 0xFFFF)
+}
+
 impl Caret {
     /// The caret of the focused edit box. `None` if the focus is not in
     /// one, something is selected, or the text is very long.
@@ -101,6 +112,11 @@ impl Caret {
     pub fn char_before(&self, typed: &str) -> Option<Option<char>> {
         let before = String::from_utf16_lossy(&self.text[..self.at]);
         Some(before.strip_suffix(typed)?.chars().next_back())
+    }
+
+    /// The text before the caret.
+    pub fn text_before(&self) -> String {
+        String::from_utf16_lossy(&self.text[..self.at])
     }
 
     /// The word the caret is in or right after.
