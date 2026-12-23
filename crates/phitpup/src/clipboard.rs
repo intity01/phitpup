@@ -48,10 +48,12 @@ unsafe fn global_bytes(h: *mut c_void) -> Option<Vec<u8>> {
     }
 }
 
-pub fn snapshot(owner: HWND) -> Snapshot {
+/// Everything on the clipboard that can be put back; `None` if another app
+/// keeps it open.
+pub fn snapshot(owner: HWND) -> Option<Snapshot> {
     let mut formats = Vec::new();
     if !open(owner) {
-        return Snapshot(formats);
+        return None;
     }
     // SAFETY: the clipboard is open; handles are only read while it stays open.
     unsafe {
@@ -69,7 +71,7 @@ pub fn snapshot(owner: HWND) -> Snapshot {
         }
         CloseClipboard();
     }
-    Snapshot(formats)
+    Some(Snapshot(formats))
 }
 
 pub fn restore(owner: HWND, snap: &Snapshot) {

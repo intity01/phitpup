@@ -110,6 +110,28 @@ pub fn rearm() -> Result<(), String> {
     install()
 }
 
+/// Hooks the keyboard again so that PhitPup is asked first: Windows asks the
+/// newest hook first, so a program started later could take PhitPup's keys.
+/// Unlike [`rearm`], what was typed is kept. Only on the thread that called
+/// [`install`]; no key can arrive between the calls, as this thread has to
+/// answer each one.
+pub fn to_front() {
+    // SAFETY: as in `install`; the old handle is one of ours, taken out only
+    // once the new hook is in.
+    unsafe {
+        let module = GetModuleHandleW(std::ptr::null());
+        let new = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard), module, 0);
+        if new.is_null() {
+            debug!("could not move the keyboard hook to the front");
+            return;
+        }
+        let old = KEYBOARD.swap(new, Ordering::Relaxed);
+        if !old.is_null() {
+            UnhookWindowsHookEx(old);
+        }
+    }
+}
+
 fn down(vk: u16) -> bool {
     // SAFETY: plain key-state query.
     unsafe { GetAsyncKeyState(vk.into()) < 0 }
@@ -130,8 +152,13 @@ pub fn keep_as_typed() {
     post(app, WM_BUBBLE);
 }
 
+/// How often [`reset`] was called: it changes when the caret moves away, but
+/// not when a key erases before it.
+pub static MOVES: AtomicU64 = AtomicU64::new(0);
+
 /// Forgets what was typed and hides the bubble.
 pub fn reset(why: &str) {
+    MOVES.fetch_add(1, Ordering::Relaxed);
     if let Some(app) = APP.get() {
         let mut fixer = app.fixer.lock().unwrap();
         if !fixer.is_empty() {
@@ -324,6 +351,16 @@ mod tests {
         // Fading out after the word ended.
         assert!(!takes_key(false, true));
         assert!(!takes_key(false, false));
+    }
+
+    #[test]
+    fn the_hotkey_is_taken_only_while_typing() {
+        assert!(takes_hotkey(true, false)); // a selection, or the word at the caret
+        assert!(takes_hotkey(true, true));
+        // The app does not say it has a text box, but a word was typed.
+        assert!(takes_hotkey(false, true));
+        // Nobody is typing: the key is the app's.
+        assert!(!takes_hotkey(false, false));
     }
 
     #[test]

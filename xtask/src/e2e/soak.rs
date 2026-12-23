@@ -84,6 +84,7 @@ pub fn run(root: &Path, args: &[String]) {
         clipboard: clipboard_text(),
         phitpup: None,
         target: Target::Notepad,
+        browser: PathBuf::from(EDGE),
         quiet: false,
         window: None,
         launched: None,

@@ -11,6 +11,9 @@ impl Run {
         if matches!(self.target, Target::NoField) {
             return self.nofield();
         }
+        if matches!(self.target, Target::Keys(_)) {
+            return self.keys_cases();
+        }
         if matches!(self.target, Target::Resume) {
             return self.resume_cases();
         }

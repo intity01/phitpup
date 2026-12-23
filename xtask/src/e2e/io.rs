@@ -4,7 +4,7 @@ use super::*;
 
 // ------------------------------------------------------------ keys
 
-fn key(vk: u16, up: bool) -> INPUT {
+pub(super) fn key(vk: u16, up: bool) -> INPUT {
     INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
@@ -19,7 +19,7 @@ fn key(vk: u16, up: bool) -> INPUT {
     }
 }
 
-fn send(inputs: &[INPUT]) {
+pub(super) fn send(inputs: &[INPUT]) {
     // SAFETY: a slice of initialised INPUTs and its length.
     unsafe {
         SendInput(

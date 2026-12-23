@@ -150,7 +150,10 @@ pub(super) fn key_down(k: &KBDLLHOOKSTRUCT) -> bool {
     }
     typed_past(app, offered.as_ref());
 
-    if !win && hotkey.matches(vk, ctrl, shift, alt) {
+    if !win
+        && hotkey.matches(vk, ctrl, shift, alt)
+        && takes_hotkey(field, !app.fixer.lock().unwrap().is_empty())
+    {
         debug!(
             "hotkey caught ({} chars remembered)",
             app.fixer.lock().unwrap().text().chars().count()
@@ -194,6 +197,9 @@ pub(super) fn key_down(k: &KBDLLHOOKSTRUCT) -> bool {
             } else if !quiet && auto && midword(app, &text) {
                 return true;
             } else {
+                if field {
+                    crate::power::typing();
+                }
                 app.fixer.lock().unwrap().typed(&text);
                 refresh(app, quiet);
             }
@@ -206,6 +212,13 @@ pub(super) fn key_down(k: &KBDLLHOOKSTRUCT) -> bool {
 /// suggestion and the person can see it.
 pub(super) fn takes_key(suggestion: bool, on_screen: bool) -> bool {
     suggestion && on_screen
+}
+
+/// Whether the hotkey is PhitPup's: only where the person is typing, in a
+/// box for typing in or, in an app that does not say it has one, with a word
+/// just typed.
+pub(super) fn takes_hotkey(field: bool, typed: bool) -> bool {
+    field || typed
 }
 
 /// Separator that triggers automatic fixing on key press, if any.

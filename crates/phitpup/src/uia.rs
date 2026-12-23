@@ -7,9 +7,11 @@
 //!
 //! | interface | slot | method |
 //! |---|---|---|
+//! | IUnknown | 1 | AddRef |
 //! | IUnknown | 2 | Release |
 //! | IUIAutomation | 8 | GetFocusedElement |
 //! | IUIAutomationElement | 14 | GetCurrentPatternAs |
+//! | IUIAutomationElement | 20 | get_CurrentProcessId |
 //! | IUIAutomationElement | 21 | get_CurrentControlType |
 //! | IUIAutomationElement | 35 | get_CurrentIsPassword |
 //! | IUIAutomationValuePattern | 5 | get_CurrentIsReadOnly |
@@ -24,6 +26,7 @@
 //! | IUIAutomationTextRange | 16 | Select |
 
 use std::ffi::c_void;
+use std::sync::Mutex;
 
 use windows_sys::Win32::Foundation::{RECT, SysFreeString, SysStringLen};
 use windows_sys::Win32::System::Com::{
@@ -98,6 +101,15 @@ impl Com {
     }
 }
 
+impl Clone for Com {
+    fn clone(&self) -> Self {
+        // SAFETY: slot 1 is IUnknown::AddRef on every interface; the new
+        // reference is released when the copy is dropped.
+        unsafe { self.slot::<unsafe extern "system" fn(Raw) -> u32>(1)(self.0) };
+        Com(self.0)
+    }
+}
+
 impl Drop for Com {
     fn drop(&mut self) {
         // SAFETY: slot 2 is IUnknown::Release on every interface.
@@ -106,6 +118,17 @@ impl Drop for Com {
 }
 
 pub struct Automation(Com);
+
+/// The last box for typing in that had the focus (never a password field).
+/// While a list of suggestions is open under a box, browsers and Electron
+/// apps say that the focus is on the list; this is where the typing goes.
+static LAST_FIELD: Mutex<Option<Field>> = Mutex::new(None);
+
+struct Field(Com);
+
+// SAFETY: every thread that makes or uses one is in the multithreaded
+// apartment (`Automation::new`), whose threads share interface pointers.
+unsafe impl Send for Field {}
 
 impl Automation {
     /// Joins the multithreaded apartment on this thread and connects to UI
@@ -126,52 +149,59 @@ impl Automation {
         (hr >= 0 && !p.is_null()).then(|| Automation(Com(p)))
     }
 
-    fn focused(&self) -> Option<Com> {
+    /// The element that has the focus, as the app says.
+    fn reported(&self) -> Option<Com> {
         self.0.get(8)
+    }
+
+    /// The element the typing goes into: the one with the focus, or the box
+    /// it was in just before, if that one holds what was just typed (see
+    /// [`LAST_FIELD`]).
+    fn focused(&self) -> Option<Com> {
+        let el = self.reported()?;
+        if describe(&el).is_some_and(|f| f.typeable()) {
+            if !is_password(&el) {
+                *LAST_FIELD.lock().unwrap() = Some(Field(el.clone()));
+            }
+            return Some(el);
+        }
+        // Not under the lock: the calls below wait on another program.
+        let last = LAST_FIELD.lock().unwrap().as_ref().map(|f| f.0.clone());
+        match last {
+            Some(field) if process(&field) == process(&el) && self.holds_typed(&field) => {
+                Some(field)
+            }
+            _ => Some(el),
+        }
+    }
+
+    /// Whether the text before the caret of `field` ends with the word
+    /// being typed.
+    fn holds_typed(&self, field: &Com) -> bool {
+        let Some(app) = crate::APP.get() else {
+            return false;
+        };
+        let typed = app.fixer.lock().unwrap().text();
+        let word = last_word(&typed);
+        if word.is_empty() {
+            return false;
+        }
+        let before = self.caret_range_of(field).and_then(|r| r.get(3));
+        before.is_some_and(|range| {
+            move_start(&range, -(word.chars().count() as i32));
+            text(&range).is_some_and(|t| t.ends_with(word))
+        })
     }
 
     /// Whether the focused element says it is a password field.
     pub fn focus_is_password(&self) -> bool {
-        let Some(el) = self.focused() else {
-            return false;
-        };
-        let mut yes = 0i32;
-        // SAFETY: slot 35 is get_CurrentIsPassword(this, *mut BOOL).
-        let hr = unsafe {
-            el.slot::<unsafe extern "system" fn(Raw, *mut i32) -> HRESULT>(35)(el.0, &mut yes)
-        };
-        hr >= 0 && yes != 0
+        self.reported().is_some_and(|el| is_password(&el))
     }
 
     /// What the focused element says about itself, to tell a box the
     /// person types in from everything else that can have the focus.
     pub fn focus(&self) -> Option<Focus> {
-        let el = self.focused()?;
-        let mut control_type = 0i32;
-        // SAFETY: slot 21 is get_CurrentControlType(this, *mut CONTROLTYPEID).
-        let hr = unsafe {
-            el.slot::<unsafe extern "system" fn(Raw, *mut i32) -> HRESULT>(21)(
-                el.0,
-                &mut control_type,
-            )
-        };
-        if hr < 0 {
-            return None;
-        }
-        let read_only = pattern(&el, UIA_VALUE_PATTERN_ID, &IID_VALUE_PATTERN).and_then(|vp| {
-            let mut yes = 0i32;
-            // SAFETY: slot 5 is get_CurrentIsReadOnly(this, *mut BOOL).
-            let hr = unsafe {
-                vp.slot::<unsafe extern "system" fn(Raw, *mut i32) -> HRESULT>(5)(vp.0, &mut yes)
-            };
-            (hr >= 0).then_some(yes != 0)
-        });
-        let has_text = pattern(&el, UIA_TEXT_PATTERN_ID, &IID_TEXT_PATTERN).is_some();
-        Some(Focus {
-            control_type,
-            read_only,
-            has_text,
-        })
+        describe(&self.focused()?)
     }
 
     /// The caret of the focused text field, in screen pixels.
@@ -290,7 +320,10 @@ impl Automation {
 
     /// The (usually empty) range at the caret of the focused text field.
     fn caret_range(&self) -> Option<Com> {
-        let el = self.focused()?;
+        self.caret_range_of(&self.focused()?)
+    }
+
+    fn caret_range_of(&self, el: &Com) -> Option<Com> {
         let mut tp: Raw = std::ptr::null_mut();
         // SAFETY: slot 14 is GetCurrentPatternAs(this, id, riid, *mut Raw).
         let hr = unsafe {
@@ -302,7 +335,7 @@ impl Automation {
             )
         };
         if hr < 0 || tp.is_null() {
-            return self.empty_selection(&el);
+            return self.empty_selection(el);
         }
         let tp = Com(tp);
         let mut active = 0i32;
@@ -356,6 +389,56 @@ impl Automation {
         }
         Some(Com(range))
     }
+}
+
+fn is_password(el: &Com) -> bool {
+    let mut yes = 0i32;
+    // SAFETY: slot 35 is get_CurrentIsPassword(this, *mut BOOL).
+    let hr = unsafe {
+        el.slot::<unsafe extern "system" fn(Raw, *mut i32) -> HRESULT>(35)(el.0, &mut yes)
+    };
+    hr >= 0 && yes != 0
+}
+
+/// The id of the process `el` belongs to.
+fn process(el: &Com) -> Option<i32> {
+    let mut pid = 0i32;
+    // SAFETY: slot 20 is get_CurrentProcessId(this, *mut int).
+    let hr = unsafe {
+        el.slot::<unsafe extern "system" fn(Raw, *mut i32) -> HRESULT>(20)(el.0, &mut pid)
+    };
+    (hr >= 0).then_some(pid)
+}
+
+/// What comes after the last space in `typed`.
+fn last_word(typed: &str) -> &str {
+    typed.rsplit(char::is_whitespace).next().unwrap_or_default()
+}
+
+/// What `el` says about itself.
+fn describe(el: &Com) -> Option<Focus> {
+    let mut control_type = 0i32;
+    // SAFETY: slot 21 is get_CurrentControlType(this, *mut CONTROLTYPEID).
+    let hr = unsafe {
+        el.slot::<unsafe extern "system" fn(Raw, *mut i32) -> HRESULT>(21)(el.0, &mut control_type)
+    };
+    if hr < 0 {
+        return None;
+    }
+    let read_only = pattern(el, UIA_VALUE_PATTERN_ID, &IID_VALUE_PATTERN).and_then(|vp| {
+        let mut yes = 0i32;
+        // SAFETY: slot 5 is get_CurrentIsReadOnly(this, *mut BOOL).
+        let hr = unsafe {
+            vp.slot::<unsafe extern "system" fn(Raw, *mut i32) -> HRESULT>(5)(vp.0, &mut yes)
+        };
+        (hr >= 0).then_some(yes != 0)
+    });
+    let has_text = pattern(el, UIA_TEXT_PATTERN_ID, &IID_TEXT_PATTERN).is_some();
+    Some(Focus {
+        control_type,
+        read_only,
+        has_text,
+    })
 }
 
 /// The focused element's pattern `id`, if it has it.
@@ -426,6 +509,15 @@ mod tests {
             read_only,
             has_text,
         }
+    }
+
+    #[test]
+    fn the_last_word_is_what_the_field_must_hold() {
+        assert_eq!(last_word("hello l;ylfu"), "l;ylfu");
+        assert_eq!(last_word("l;ylfu"), "l;ylfu");
+        // Nothing to compare: the last field is not believed.
+        assert_eq!(last_word("hello "), "");
+        assert_eq!(last_word(""), "");
     }
 
     #[test]

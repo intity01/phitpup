@@ -247,16 +247,52 @@ impl Selected {
     }
 }
 
+/// Where the typing goes: the window in front and what the hook has seen
+/// typed there. It changes when the person switches windows, clicks, moves
+/// the caret or types, after which a selection may no longer be there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Place {
+    window: isize,
+    moves: u64,
+    epoch: u64,
+    typed: String,
+}
+
+impl Place {
+    fn now() -> Self {
+        let fixer = APP.get().unwrap().fixer.lock().unwrap();
+        Place {
+            // SAFETY: plain query.
+            window: unsafe { GetForegroundWindow() } as isize,
+            moves: hook::MOVES.load(std::sync::atomic::Ordering::Relaxed),
+            epoch: fixer.epoch(),
+            typed: fixer.text(),
+        }
+    }
+
+    /// Whether the caret is still at the spot it was at in `before`, though
+    /// text before it may have been erased (Backspace held down).
+    fn same_spot(&self, before: &Place) -> bool {
+        (self.window, self.moves, &self.typed) == (before.window, before.moves, &before.typed)
+    }
+}
+
 /// Copies the selection, converts it and types the result over it.
 /// Returns false if nothing was selected; true once the selection was
-/// dealt with, also when its copy never came and it was left as it is.
+/// dealt with, also when its copy never came or the person moved on
+/// meanwhile, and it was left as it is.
 fn convert_selection(owner: HWND) -> bool {
     let app = APP.get().unwrap();
     let selected = Selected::ask();
     let Some(timeout) = selected.copy_wait() else {
         return false;
     };
-    let saved = clipboard::snapshot(owner);
+    // Without a copy of what the clipboard holds it could not be put back.
+    let Some(saved) = clipboard::snapshot(owner) else {
+        debug!("selection: another program holds the clipboard; not copied");
+        return selected.stops_without_copy();
+    };
+    let place = Place::now();
     let before = clipboard::sequence();
     inject::release_shift();
     inject::copy();
@@ -268,10 +304,15 @@ fn convert_selection(owner: HWND) -> bool {
             );
             return true;
         }
-        return false;
+        // Not even a Backspace once the person has moved on.
+        return !Place::now().same_spot(&place);
     }
     let text = clipboard::text(owner);
     clipboard::restore(owner, &saved);
+    if Place::now() != place {
+        debug!("selection: the person moved on while it was copied; left it as it is");
+        return true;
+    }
 
     let spelling = app.config.lock().unwrap().spelling;
     let Some((direction, converted)) = text
@@ -325,6 +366,38 @@ mod tests {
         assert!(wait >= Duration::from_secs(1), "{wait:?}");
         assert!(wait > Selected::Unsure.copy_wait().unwrap());
         assert!(Selected::Unsure.copy_wait().unwrap() > Duration::from_millis(250));
+    }
+
+    #[test]
+    fn erasing_stays_at_the_spot_and_moving_leaves_it() {
+        let before = Place {
+            window: 1,
+            moves: 5,
+            epoch: 9,
+            typed: String::new(),
+        };
+        let erased = Place {
+            epoch: 10,
+            ..before.clone()
+        };
+        assert!(erased.same_spot(&before));
+        assert_ne!(erased, before); // a selection is gone, though
+        for moved in [
+            Place {
+                window: 2,
+                ..before.clone()
+            },
+            Place {
+                moves: 6,
+                ..before.clone()
+            },
+            Place {
+                typed: "a".into(),
+                ..before.clone()
+            },
+        ] {
+            assert!(!moved.same_spot(&before));
+        }
     }
 
     #[test]
