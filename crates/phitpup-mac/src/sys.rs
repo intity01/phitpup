@@ -271,7 +271,9 @@ fn fits(id: &str, lang: Lang) -> bool {
         return false;
     };
     match lang {
-        Lang::Thai => name.starts_with("Thai"),
+        // Kedmanee. The other one, "Thai-Pattachote", has its letters
+        // elsewhere, and the words are not worked out for it.
+        Lang::Thai => name == "Thai",
         Lang::English => matches!(name, "US" | "ABC" | "British" | "USExtended"),
     }
 }

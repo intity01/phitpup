@@ -83,8 +83,14 @@ fn fresh() -> Result<(), String> {
     Ok(())
 }
 
+/// Waits for the text: a rented Mac can take a second over a few keys. Then
+/// looks once more, for keys that come after it.
 fn holds(expected: &str) -> Result<(), String> {
-    pause(700);
+    let _ = (0..30).any(|_| {
+        pause(100);
+        sys::focused_text().as_deref() == Some(expected)
+    });
+    pause(300);
     match sys::focused_text() {
         Some(got) if got == expected => Ok(()),
         got => Err(format!("expected {expected:?}, got {got:?}")),
