@@ -297,7 +297,13 @@ fn with_keyboard(lang: Lang, all: bool, act: unsafe extern "C" fn(Ref) -> i32) -
 /// Goes on typing in `lang`. Only on the main thread. False if the person
 /// has no such keyboard turned on.
 pub fn switch_to(lang: Lang) -> bool {
-    fits(&keyboard(), lang) || with_keyboard(lang, false, TISSelectInputSource)
+    fits(&keyboard(), lang) || select(lang)
+}
+
+/// As [`switch_to`], whatever the keyboard in use seems to be: a program
+/// with no run loop, such as the test, is not told when it changes.
+pub fn select(lang: Lang) -> bool {
+    with_keyboard(lang, false, TISSelectInputSource)
 }
 
 /// Turns the Thai keyboard on, for a Mac that is only for testing.

@@ -76,7 +76,7 @@ fn fresh() -> Result<(), String> {
     if !ready {
         return Err(format!("no empty page: {:?}", sys::focused_text()));
     }
-    if !sys::switch_to(Lang::English) {
+    if !sys::select(Lang::English) {
         return Err("no English keyboard is turned on".into());
     }
     pause(300);
@@ -108,12 +108,18 @@ fn by_hand() -> Result<(), String> {
     holds("l;ylfu")?;
     fix_key();
     holds("สวัสดี")?;
-    let now = sys::keyboard();
-    if !now.contains("Thai") {
-        return Err(format!("the keyboard is still {now}"));
-    }
     fix_key();
     holds("l;ylfu")
+}
+
+fn goes_on_in_thai() -> Result<(), String> {
+    fresh()?;
+    hello();
+    fix_key();
+    holds("สวัสดี")?;
+    // The same key again: l on the English keyboard, ส on the Thai one.
+    sys::press(HELLO[0], 0);
+    holds("สวัสดีส")
 }
 
 fn on_space() -> Result<(), String> {
@@ -140,8 +146,9 @@ type Case = fn() -> Result<(), String>;
 
 pub fn run() -> Result<(), String> {
     println!("allowed: {}, keyboard: {}", sys::allowed(), sys::keyboard());
-    let cases: [(&str, bool, Case); 3] = [
+    let cases: [(&str, bool, Case); 4] = [
         ("Shift+Delete fixes, and again puts back", false, by_hand),
+        ("The next letter is Thai", false, goes_on_in_thai),
         ("Space fixes on its own", true, on_space),
         ("Shift+Delete with nothing to fix", false, nothing_to_fix),
     ];
