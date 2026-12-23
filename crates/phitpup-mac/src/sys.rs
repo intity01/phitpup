@@ -34,6 +34,8 @@ const CHUNK: usize = 20;
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
     fn AXIsProcessTrusted() -> u8;
+    fn AXUIElementCreateSystemWide() -> Ref;
+    fn AXUIElementCopyAttributeValue(element: Ref, name: Ref, value: *mut Ref) -> i32;
     fn CGEventTapCreate(
         tap: u32,
         place: u32,
@@ -66,6 +68,9 @@ unsafe extern "C" {
     fn CFRunLoopGetCurrent() -> Ref;
     fn CFRunLoopAddSource(run_loop: Ref, source: Ref, mode: Ref);
     fn CFRunLoopRun();
+    fn CFGetTypeID(r: Ref) -> c_ulong;
+    fn CFStringGetTypeID() -> c_ulong;
+    fn CFStringCreateWithCString(allocator: Ref, s: *const c_char, encoding: u32) -> Ref;
     fn CFArrayGetCount(array: Ref) -> c_long;
     fn CFArrayGetValueAtIndex(array: Ref, i: c_long) -> Ref;
     fn CFStringGetCString(s: Ref, buffer: *mut c_char, size: c_long, encoding: u32) -> u8;
@@ -194,8 +199,46 @@ pub fn replace(delete: usize, insert: &str) {
     }
 }
 
+const UTF8: u32 = 0x0800_0100;
+
+/// What `name` says about `element`; the caller releases it.
+fn attribute(element: Ref, name: &std::ffi::CStr) -> Option<Ref> {
+    let mut value: Ref = null();
+    // SAFETY: a live element, and a name made here and released.
+    let error = unsafe {
+        let name = CFStringCreateWithCString(null(), name.as_ptr(), UTF8);
+        let error = AXUIElementCopyAttributeValue(element, name, &mut value);
+        CFRelease(name);
+        error
+    };
+    (error == 0 && !value.is_null()).then_some(value)
+}
+
+/// The text of the box with the focus, for the test: a short one, and only
+/// if the app tells. Needs no more than the Accessibility permission.
+pub fn focused_text() -> Option<String> {
+    // SAFETY: each object is ours until released.
+    unsafe {
+        let everything = AXUIElementCreateSystemWide();
+        let focused = attribute(everything, c"AXFocusedUIElement");
+        CFRelease(everything);
+        let focused = focused?;
+        let value = attribute(focused, c"AXValue");
+        CFRelease(focused);
+        let value = value?;
+        let mut buffer = [0 as c_char; 256];
+        let is_text = CFGetTypeID(value) == CFStringGetTypeID()
+            && CFStringGetCString(value, buffer.as_mut_ptr(), 256, UTF8) != 0;
+        CFRelease(value);
+        is_text.then(|| {
+            std::ffi::CStr::from_ptr(buffer.as_ptr())
+                .to_string_lossy()
+                .into_owned()
+        })
+    }
+}
+
 fn id_of(source: Ref) -> String {
-    const UTF8: u32 = 0x0800_0100;
     let mut buffer = [0 as c_char; 256];
     // SAFETY: a live input source; its id is a string it owns.
     unsafe {

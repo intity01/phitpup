@@ -16,16 +16,20 @@ fn pause(ms: u64) {
     sleep(Duration::from_millis(ms));
 }
 
-fn script(source: &str) -> Result<String, String> {
-    let out = Command::new("osascript")
-        .args(["-e", source])
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().into());
-    }
-    let text = String::from_utf8_lossy(&out.stdout);
-    Ok(text.strip_suffix('\n').unwrap_or(&text).into())
+/// Runs one of the Mac's own commands. TextEdit is opened and closed this
+/// way, not by AppleScript, for which macOS asks a person's permission.
+fn command(program: &str, args: &[&str]) -> Result<bool, String> {
+    Command::new(program)
+        .args(args)
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .map_err(|e| e.to_string())
+}
+
+fn close() {
+    // Fails if it is not open. Not asked nicely: it would offer to save.
+    let _ = command("killall", &["-9", "TextEdit"]);
 }
 
 /// PhitPup, stopped when dropped.
@@ -56,11 +60,22 @@ impl Drop for Running {
 
 /// An empty document in front, typed into with the English keyboard.
 fn fresh() -> Result<(), String> {
-    script(
-        "tell application \"TextEdit\"\nactivate\nclose every document saving no\n\
-         make new document\nend tell",
-    )?;
-    pause(800);
+    close();
+    let file = std::env::temp_dir().join("phitpup-test.txt");
+    std::fs::write(&file, "").map_err(|e| e.to_string())?;
+    let file = file.to_str().ok_or("the test file has an odd name")?;
+    // -F: without the windows it had open last time.
+    if !command("open", &["-F", "-a", "TextEdit", file])? {
+        return Err("TextEdit did not open".into());
+    }
+    // Ready once the empty page has the focus.
+    let ready = (0..40).any(|_| {
+        pause(250);
+        sys::focused_text().as_deref() == Some("")
+    });
+    if !ready {
+        return Err(format!("no empty page: {:?}", sys::focused_text()));
+    }
     if !sys::switch_to(Lang::English) {
         return Err("no English keyboard is turned on".into());
     }
@@ -70,11 +85,9 @@ fn fresh() -> Result<(), String> {
 
 fn holds(expected: &str) -> Result<(), String> {
     pause(700);
-    let got = script("tell application \"TextEdit\" to get text of document 1")?;
-    if got == expected {
-        Ok(())
-    } else {
-        Err(format!("expected {expected:?}, got {got:?}"))
+    match sys::focused_text() {
+        Some(got) if got == expected => Ok(()),
+        got => Err(format!("expected {expected:?}, got {got:?}")),
     }
 }
 
@@ -143,7 +156,9 @@ pub fn run() -> Result<(), String> {
             }
         }
     }
-    let _ = script("tell application \"TextEdit\" to close every document saving no");
+    if failed == 0 {
+        close(); // left open after a failure, for the picture
+    }
     if failed == 0 {
         Ok(())
     } else {

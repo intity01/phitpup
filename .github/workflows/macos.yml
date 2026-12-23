@@ -29,6 +29,7 @@ jobs:
           for t in aarch64 x86_64; do cargo build --release -p phitpup-mac --target $t-apple-darwin; done
           crates/phitpup-mac/bundle.sh dist
       - name: Type into TextEdit
+        timeout-minutes: 3
         run: |
           dist/PhitPup.app/Contents/MacOS/phitpup-mac thai
           dist/PhitPup.app/Contents/MacOS/phitpup-mac test
