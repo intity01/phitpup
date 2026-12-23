@@ -326,11 +326,12 @@ impl Automation {
             };
         }
         let list = focus.in_a_list();
-        let goes_there = self.box_before(&el).is_some();
+        // Into the last box, though the focus is on a list under it.
+        let goes_there = self.box_before(&el).is_some() || list && self.owns(&el);
         let place = match self.place_before(&el, window) {
             // A page can go from that box to a password field with a list,
             // and the browser then tells only of the list.
-            Some(Place::Plain) if list && !goes_there && !self.owns(&el) => Place::List,
+            Some(Place::Plain) if list && !goes_there => Place::List,
             Some(place) => place,
             None if list => Place::List,
             None => Place::Plain,
@@ -370,9 +371,12 @@ impl Automation {
                 owned(hr, list)
             })
             .collect();
-        // The line with the focus, its group, and the list around them.
+        if lists.is_empty() {
+            return false;
+        }
+        // The line with the focus, what it is grouped in, and the list.
         let mut at = Some(el.clone());
-        for _ in 0..4 {
+        for _ in 0..10 {
             let Some(here) = at else { break };
             if lists.iter().any(|list| self.same(list, &here)) {
                 return true;

@@ -448,7 +448,8 @@ fn ask(
         (b.since + GET_READY).max(start + ANSWER)
     });
     loop {
-        let seen = a.look(fg as isize, since.elapsed() < SETTLED);
+        let just = unready.is_some() || since.elapsed() < SETTLED;
+        let seen = a.look(fg as isize, just);
         // SAFETY: plain query.
         if unsafe { GetForegroundWindow() } != fg {
             return None;
