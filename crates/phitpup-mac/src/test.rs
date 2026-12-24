@@ -103,12 +103,21 @@ fn fresh() -> Result<(), String> {
 }
 
 /// Waits for the text: a rented Mac can take a second over a few keys. Then
-/// looks once more, for keys that come after it.
+/// looks once more, for keys that come after it. While TextEdit does not
+/// answer at all, nothing is known about the text, and it waits longer.
 fn holds(expected: &str) -> Result<(), String> {
-    let _ = (0..30).any(|_| {
+    let (mut read, mut silent) = (0, 0);
+    while read < 30 && silent < 40 {
         pause(100);
-        ax::focused_text().as_deref() == Some(expected)
-    });
+        match ax::focused_text() {
+            Some(got) if got == expected => break,
+            Some(_) => read += 1,
+            None => silent += 1,
+        }
+    }
+    if silent > 5 {
+        println!("        no answer from the app {silent} times");
+    }
     pause(300);
     match ax::focused_text() {
         Some(got) if got == expected => Ok(()),
