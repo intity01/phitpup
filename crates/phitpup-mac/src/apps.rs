@@ -61,16 +61,24 @@ pub fn gate(c: &Config, id: &str, game: bool) -> Gate {
     }
 }
 
-/// Puts `id` in the list for `gate`, and out of the others.
+/// Puts `id` in the list for `gate`, and out of the others. In lower case,
+/// as the settings file gives it back.
 pub fn put(c: &mut Config, id: &str, gate: Gate) {
+    let id = id.to_lowercase();
     for list in [&mut c.off_apps, &mut c.quiet_apps, &mut c.bubble_apps] {
-        list.retain(|a| !a.eq_ignore_ascii_case(id));
+        list.retain(|a| a.to_lowercase() != id);
     }
     match gate {
-        Gate::Off => c.off_apps.push(id.into()),
-        Gate::Quiet => c.quiet_apps.push(id.into()),
+        Gate::Off => c.off_apps.push(id),
+        Gate::Quiet => c.quiet_apps.push(id),
         Gate::On => {}
     }
+}
+
+/// Whether the person turned PhitPup off in the app.
+pub fn is_off(c: &Config, id: &str) -> bool {
+    let id = id.to_lowercase();
+    c.off_apps.iter().any(|a| a.to_lowercase() == id)
 }
 
 #[cfg(test)]
@@ -88,6 +96,7 @@ mod tests {
         put(&mut c, "com.apple.TextEdit", Gate::Off);
         assert_eq!(gate(&c, "com.apple.TextEdit", false), Gate::Off);
         assert!(c.quiet_apps.is_empty());
+        assert!(is_off(&c, "com.apple.TextEdit"));
         put(&mut c, "com.apple.TextEdit", Gate::On);
         assert_eq!(gate(&c, "com.apple.TextEdit", false), Gate::On);
         c.off_in_fullscreen = false;

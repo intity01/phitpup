@@ -38,7 +38,7 @@ pub fn chosen(tag: isize) {
         THIS_APP => {
             let id = ui::with(|ui| ui.front.borrow().id.clone()).unwrap_or_default();
             let mut s = app().state();
-            let off = s.config.off_apps.contains(&id);
+            let off = apps::is_off(&s.config, &id);
             apps::put(&mut s.config, &id, if off { Gate::On } else { Gate::Off });
         }
         ALLOW => {
@@ -189,9 +189,9 @@ impl Menu {
     /// Shows how things are now.
     pub fn refresh(&self) {
         let mtm = self.menu.mtm();
-        let (on, mode, off_apps) = {
+        let (on, mode, config) = {
             let s = app().state();
-            (!s.paused, s.config.mode, s.config.off_apps.clone())
+            (!s.paused, s.config.mode, s.config.clone())
         };
         let allowed = sys::allowed();
         if let Some(button) = self.item.button(mtm) {
@@ -218,7 +218,7 @@ impl Menu {
         self.line();
         let front = ui::with(|ui| ui.front.borrow().clone()).unwrap_or_default();
         if !front.id.is_empty() {
-            let off = off_apps.contains(&front.id);
+            let off = apps::is_off(&config, &front.id);
             let title = if off {
                 format!("{}{}", t("เปิดในแอป", "Turn on in "), front.name)
             } else {
