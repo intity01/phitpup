@@ -1,7 +1,8 @@
 [package]
 name = "phitpup-mac"
 description = "ผิดปุ๊บ: fix text typed with the wrong keyboard layout (Thai ⇄ English) on macOS (a trial)"
-version.workspace = true
+# Its own, apart from the Windows app.
+version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish = false

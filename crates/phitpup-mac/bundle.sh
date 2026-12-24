@@ -5,7 +5,7 @@
 set -euo pipefail
 out=$1
 app=$out/PhitPup.app/Contents
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/phitpup-mac/Cargo.toml)
 mkdir -p "$app/MacOS" "$app/Resources"
 lipo -create -output "$app/MacOS/phitpup-mac" target/{aarch64,x86_64}-apple-darwin/release/phitpup-mac
 cp crates/phitpup-mac/page/index.html assets/fonts/* "$app/Resources"
