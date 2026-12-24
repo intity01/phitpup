@@ -29,17 +29,14 @@ jobs:
           for t in aarch64 x86_64; do cargo build --release -p phitpup-mac --target $t-apple-darwin; done
           crates/phitpup-mac/bundle.sh dist
       - name: Type into TextEdit
-        timeout-minutes: 3
+        timeout-minutes: 6
         run: |
           dist/PhitPup.app/Contents/MacOS/phitpup-mac thai
-          dist/PhitPup.app/Contents/MacOS/phitpup-mac test
-      - name: Picture of the screen
-        if: always()
-        run: screencapture -x dist/screen.png
+          dist/PhitPup.app/Contents/MacOS/phitpup-mac test dist/shots
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: phitpup-mac-trial
           path: |
             dist/PhitPup-mac-trial.zip
-            dist/screen.png
+            dist/shots

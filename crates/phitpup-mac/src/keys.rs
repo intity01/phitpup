@@ -1,54 +1,88 @@
-//! What each key does: it is remembered as part of the word, or it fixes one.
+//! What each key does: it is remembered as part of the word, it answers the
+//! bubble, or it fixes a word. Nothing here waits for another program or for
+//! PhitPup's own windows: the Mac holds every key back until this is done.
 
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
-use phitpup_core::fix::Edit;
+use phitpup_core::config::{Config, Mode};
+use phitpup_core::fix::{Edit, Kind, Suggestion};
+use phitpup_core::hotkey::DoubleTap;
 use phitpup_core::model::Lang;
-use phitpup_core::{Detector, Fixer, Layout};
+use phitpup_core::{Detector, Direction, Fixer, Layout};
 
 use crate::sys::{self, Event, Key};
+use crate::{ax, ui};
 
-struct App {
-    detector: Detector,
-    fixer: Mutex<Fixer>,
-    /// The language to go on in, once the fix is on its way.
-    next: Mutex<Option<Lang>>,
-    auto: bool,
+/// Whether PhitPup may act in the app in front.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Gate {
+    #[default]
+    On,
+    /// No bubble and nothing on its own; the keys that fix still work.
+    Quiet,
+    /// Keys pass untouched and nothing is remembered.
+    Off,
+}
+
+#[derive(Default)]
+pub struct State {
+    pub fixer: Fixer,
+    pub config: Config,
+    pub gate: Gate,
+    /// Paused from the menu.
+    pub paused: bool,
+    /// What the bubble offers, or will in a moment.
+    pub offer: Option<Suggestion>,
+    /// The offer was hidden with Esc: nothing more until the word changes.
+    dismissed: bool,
+    /// The word it was hidden for, kept as typed when Space ends it.
+    escaped: Option<String>,
+    taps: DoubleTap,
+    /// The settings changed and are to be written to the file.
+    save: bool,
+}
+
+pub struct App {
+    pub detector: Detector,
+    state: Mutex<State>,
 }
 
 static APP: OnceLock<App> = OnceLock::new();
 
-/// Fixes words until the program is stopped.
-pub fn run(auto: bool) -> Result<(), String> {
-    if !sys::allowed() {
-        return Err("not allowed yet: System Settings > Privacy & Security > Accessibility".into());
-    }
+/// Set while the bubble can be seen: only then are Tab and Esc PhitPup's.
+pub static ON_SCREEN: AtomicBool = AtomicBool::new(false);
+
+pub fn app() -> &'static App {
     APP.get_or_init(|| App {
         // The Mac's Thai keyboard is taken to be Kedmanee as on Windows.
         // To do: read the two keyboards that are turned on (UCKeyTranslate).
         detector: Detector::new(&Layout::us_qwerty(), &Layout::kedmanee()),
-        fixer: Mutex::new(Fixer::new()),
-        next: Mutex::new(None),
-        auto,
-    });
-    eprintln!("[phitpup] ready (auto: {auto})");
-    sys::watch(on_event, after_event)
+        state: Mutex::new(State::default()),
+    })
 }
 
-fn after_event() {
-    let next = APP.get().and_then(|app| app.next.lock().unwrap().take());
-    if let Some(lang) = next.filter(|lang| !sys::switch_to(*lang)) {
-        eprintln!("[phitpup] no {lang:?} keyboard is turned on");
+impl App {
+    /// Hold it only for a moment, and never while asking another program.
+    pub fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap()
     }
 }
 
 /// What to do with a key.
 #[derive(Debug, PartialEq, Eq)]
-enum Do {
+pub enum Do {
     /// Nothing: the app gets it.
     Pass,
-    /// The app does not get it; this happens instead.
-    Fix(Edit),
+    /// PhitPup's own: the app does not get it.
+    Eat,
+    /// The app gets this instead. `true`: nobody pressed a key for it.
+    Fix(Edit, bool),
+}
+
+/// Watches the keys; returns only if macOS refuses to show them.
+pub fn watch() -> Result<(), String> {
+    sys::watch(on_event)
 }
 
 extern "C" fn on_event(
@@ -57,36 +91,61 @@ extern "C" fn on_event(
     event: Event,
     _user: *mut std::ffi::c_void,
 ) -> Event {
-    match kind {
-        sys::KEY_DOWN => {}
-        sys::TAP_TIMED_OUT | sys::TAP_OFF => {
-            sys::watch_again();
-            return event;
-        }
-        _ => {
-            // A click: the caret may be anywhere now.
-            if let Some(app) = APP.get() {
-                app.fixer.lock().unwrap().reset();
-            }
-            return event;
-        }
-    }
-    let key = Key::of(event);
-    let Some(app) = APP.get() else {
+    if matches!(kind, sys::TAP_TIMED_OUT | sys::TAP_OFF) {
+        sys::watch_again();
         return event;
-    };
+    }
+    let app = app();
+    let mut s = app.state();
+    let before = s.offer.clone();
+    let mut done = Do::Pass;
+    let mut selection = false;
     if sys::secure_input() {
-        app.fixer.lock().unwrap().reset();
-        return event;
+        s.forget();
+    } else {
+        match kind {
+            sys::KEY_DOWN => {
+                let key = Key::of(event);
+                done = s.key_down(&app.detector, &key, ON_SCREEN.load(Ordering::Relaxed));
+                selection = done == Do::Pass && key.is_fix() && s.may_fix() && s.fixer.is_empty();
+            }
+            sys::FLAGS_CHANGED => done = s.flags(&app.detector, &Key::of(event), sys::now_ms()),
+            // A click: the caret may be anywhere now.
+            _ => s.forget(),
+        }
     }
-    match key_down(
-        &mut app.fixer.lock().unwrap(),
-        &app.detector,
-        app.auto,
-        &key,
-    ) {
+    s.learn();
+    let save = std::mem::take(&mut s.save);
+    let offer = s.offer.clone();
+    let spelling = s.config.spelling;
+    drop(s);
+
+    // Nothing typed here yet, so the key is for what is selected, if anything.
+    if selection
+        && let Some((direction, insert)) =
+            ax::selected_text().and_then(|t| app.detector.selection_fix(&t, spelling))
+    {
+        let edit = Edit {
+            delete: 0,
+            insert,
+            switch_to: match direction {
+                Some(Direction::ToThai) => Lang::Thai,
+                Some(Direction::ToEnglish) => Lang::English,
+                None => sys::lang().unwrap_or(Lang::Thai),
+            },
+        };
+        done = Do::Fix(edit, false);
+    }
+    if save {
+        ui::later(ui::save);
+    }
+    if offer.is_some() || offer != before {
+        ui::later(ui::offer_changed);
+    }
+    match done {
         Do::Pass => event,
-        Do::Fix(edit) => {
+        Do::Eat => std::ptr::null_mut(),
+        Do::Fix(edit, on_its_own) => {
             // Counts only, never the text.
             eprintln!(
                 "[phitpup] fixed: erase {}, type {}, go on in {:?}",
@@ -95,75 +154,363 @@ extern "C" fn on_event(
                 edit.switch_to
             );
             sys::replace(proxy, edit.delete, &edit.insert);
-            *app.next.lock().unwrap() = Some(edit.switch_to);
+            ui::fixed(edit.switch_to, on_its_own);
+            if kind == sys::FLAGS_CHANGED {
+                return event;
+            }
             std::ptr::null_mut()
         }
     }
 }
 
-fn key_down(fixer: &mut Fixer, detector: &Detector, auto: bool, key: &Key) -> Do {
-    let held = key.flags & (sys::SHIFT | sys::CONTROL | sys::OPTION | sys::COMMAND);
-    if key.code == sys::DELETE {
-        match held {
-            0 => fixer.backspace(),
-            sys::SHIFT => {
-                // With nothing to fix it stays a plain Delete.
-                return fixer.hotkey(detector).map_or(Do::Pass, Do::Fix);
-            }
-            _ => fixer.reset(),
+impl State {
+    fn may_fix(&self) -> bool {
+        !self.paused && self.gate != Gate::Off
+    }
+
+    /// Whether to offer a word while it is typed.
+    fn may_offer(&self) -> bool {
+        !self.paused && self.gate == Gate::On && self.config.mode != Mode::Manual
+    }
+
+    /// The caret is, or may be, somewhere else.
+    pub fn forget(&mut self) {
+        self.fixer.reset();
+        self.offer = None;
+        self.dismissed = false;
+        self.escaped = None;
+    }
+
+    /// Looks again at the word before the caret.
+    pub fn refresh(&mut self, detector: &Detector) {
+        if !self.may_offer() {
+            self.offer = None;
+            return;
         }
-        return Do::Pass;
+        let c = &self.config;
+        (self.fixer.spelling, self.fixer.typos, self.fixer.slips) = (c.spelling, c.typos, c.slips);
+        let found = (self.fixer.suggestion(detector, &c.learned_words))
+            .filter(|s| !c.leaves_alone(&s.word));
+        if found.is_none() {
+            self.dismissed = false;
+        }
+        self.offer = found.filter(|_| !self.dismissed);
     }
-    if held & (sys::CONTROL | sys::COMMAND) != 0 {
-        fixer.reset();
-        return Do::Pass;
+
+    /// Takes over what the fixer learned from the last key.
+    fn learn(&mut self) {
+        let (learned, rejected) = (self.fixer.take_learned(), self.fixer.take_rejected());
+        if let Some(word) = &rejected
+            && self.config.unauto(word)
+        {
+            self.save = true;
+            return;
+        }
+        if !self.config.learn {
+            return;
+        }
+        self.save |= rejected.is_some_and(|w| self.config.reject(&w));
+        self.save |= learned.is_some_and(|w| self.config.learn_word(&w));
     }
-    if auto && key.code == sys::SPACE && held == 0 {
-        // The fixer notes the space itself.
-        return fixer
-            .auto(detector, " ", |_| false, &[])
-            .map_or(Do::Pass, Do::Fix);
+
+    /// Shift going down or up: tapped twice, it fixes the last word, if on.
+    fn flags(&mut self, detector: &Detector, key: &Key, ms: u32) -> Do {
+        if !matches!(key.code, sys::SHIFT_KEY | sys::RIGHT_SHIFT) {
+            self.taps.key_down(false, ms);
+            return Do::Pass;
+        }
+        if key.flags & sys::SHIFT != 0 {
+            self.taps.key_down(true, ms);
+            return Do::Pass;
+        }
+        if !self.taps.key_up(true, ms) || !self.config.double_shift || !self.may_fix() {
+            return Do::Pass;
+        }
+        self.by_hand(detector)
     }
-    // Arrows and function keys "type" private characters.
-    let types = |c: char| !c.is_control() && !('\u{F700}'..='\u{F8FF}').contains(&c);
-    if !key.text.is_empty() && key.text.chars().all(types) {
-        fixer.typed(&key.text);
-    } else {
-        fixer.reset();
+
+    fn by_hand(&mut self, detector: &Detector) -> Do {
+        self.offer = None;
+        match self.fixer.hotkey(detector) {
+            Some(edit) => Do::Fix(edit, false),
+            None => Do::Pass,
+        }
     }
-    Do::Pass
+
+    pub fn key_down(&mut self, detector: &Detector, key: &Key, on_screen: bool) -> Do {
+        self.taps.key_down(false, 0);
+        if !self.may_fix() {
+            self.forget();
+            return Do::Pass;
+        }
+        let held = key.held();
+        let shift = held == sys::SHIFT;
+        if on_screen && let Some(offer) = self.offer.clone() {
+            if key.code == sys::ESCAPE && (held == 0 || shift) {
+                return self.escape(&offer, shift);
+            }
+            if key.code == sys::TAB && held == 0 {
+                self.offer = None;
+                if let Some(edit) = self.fixer.accept(&offer) {
+                    let layout = offer.kind == Kind::Layout;
+                    self.save |= self.config.accepted(&offer.word, layout);
+                    return Do::Fix(edit, false);
+                }
+            }
+        }
+        if key.code == sys::DELETE {
+            match held {
+                0 => {
+                    self.fixer.backspace();
+                    self.refresh(detector);
+                }
+                // With nothing to fix it stays a plain Delete.
+                sys::SHIFT => return self.by_hand(detector),
+                _ => self.forget(),
+            }
+            return Do::Pass;
+        }
+        // Option types a letter on some keyboards, and moves the caret with
+        // the arrows: either way it is not a key of the word.
+        if held & !sys::SHIFT != 0 {
+            self.forget();
+            return Do::Pass;
+        }
+        let enter = matches!(key.code, sys::RETURN | sys::KEYPAD_ENTER);
+        if held == 0 && (key.code == sys::SPACE || enter) {
+            return self.word_ends(detector, enter);
+        }
+        if key.types() {
+            if let Some(edit) = self.midword(detector, &key.text) {
+                return Do::Fix(edit, true);
+            }
+            self.fixer.typed(&key.text);
+            self.refresh(detector);
+        } else {
+            self.forget();
+        }
+        Do::Pass
+    }
+
+    /// Esc on the bubble: not this word, or with Shift never this word.
+    fn escape(&mut self, offer: &Suggestion, never: bool) -> Do {
+        self.offer = None;
+        self.dismissed = true;
+        self.escaped = Some(offer.word.to_lowercase());
+        self.save |= if never {
+            self.config.ignore(&offer.word)
+        } else {
+            self.config.learn && self.config.dismiss(&offer.word)
+        };
+        Do::Eat
+    }
+
+    /// Space or Enter after a word: in auto mode it is fixed now.
+    fn word_ends(&mut self, detector: &Detector, enter: bool) -> Do {
+        let offered = self.offer.take();
+        let escaped = self.escaped.take();
+        self.dismissed = false;
+        let c = &self.config;
+        let auto = c.mode == Mode::Auto && self.gate == Gate::On;
+        let taken = |w: &str| c.auto_words.contains(&w.to_lowercase());
+        let always = self.gate == Gate::On
+            && !enter
+            && (offered.as_ref()).is_some_and(|s| s.kind == Kind::Layout && taken(&s.word));
+        let sep = if enter { "\n" } else { " " };
+        if auto || always {
+            let known: Vec<String> = [&c.learned_words[..], &c.auto_words].concat();
+            let skip = |w: &str| {
+                escaped.as_deref() == Some(w.to_lowercase().as_str())
+                    || c.leaves_alone(w)
+                    || !auto && !taken(w)
+            };
+            (self.fixer.spelling, self.fixer.typos) = (c.spelling, c.typos);
+            if let Some(edit) = self.fixer.auto(detector, sep, skip, &known) {
+                return Do::Fix(edit, true);
+            }
+        } else {
+            self.fixer.typed(sep);
+        }
+        if let Some(s) = offered {
+            self.save |= self.config.passed(&s.word);
+        }
+        if enter {
+            self.forget();
+        }
+        Do::Pass
+    }
+
+    /// Auto mode, partway through a word that is surely in the wrong layout.
+    fn midword(&mut self, detector: &Detector, text: &str) -> Option<Edit> {
+        let c = &self.config;
+        if c.mode != Mode::Auto || !c.switch_midword || self.gate != Gate::On {
+            return None;
+        }
+        let escaped = self.escaped.as_deref();
+        // A word kept as typed, or one that starts like it: only its start
+        // has been typed so far.
+        let skip = |w: &str| {
+            let w = w.to_lowercase();
+            escaped.is_some_and(|e| e.starts_with(&w) || w.starts_with(e))
+                || (c.ignore_words.iter().chain(&c.own_words))
+                    .any(|i| i.starts_with(&w) || i.chars().count() >= 4 && w.starts_with(&**i))
+        };
+        let edit = self.fixer.auto_midword(detector, text, skip)?;
+        self.offer = None;
+        Some(edit)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn key(code: u16, flags: u64, text: &str) -> Key {
-        Key {
-            code,
-            flags,
-            text: text.into(),
+    const HELLO: &str = "l;ylfu";
+
+    struct Typist {
+        d: Detector,
+        s: State,
+        seen: bool,
+    }
+
+    impl Typist {
+        fn new(mode: Mode) -> Typist {
+            let mut s = State::default();
+            s.config.mode = mode;
+            Typist {
+                d: Detector::new(&Layout::us_qwerty(), &Layout::kedmanee()),
+                s,
+                seen: true,
+            }
+        }
+
+        fn key(&mut self, code: u16, flags: u64, text: &str) -> Do {
+            let key = Key {
+                code,
+                flags,
+                text: text.into(),
+            };
+            let done = self.s.key_down(&self.d, &key, self.seen);
+            self.s.learn();
+            done
+        }
+
+        fn types(&mut self, text: &str) {
+            for c in text.chars() {
+                assert_eq!(self.key(0, 0, &c.to_string()), Do::Pass);
+            }
+        }
+
+        fn offers(&self) -> Option<&str> {
+            self.s.offer.as_ref().map(|s| &*s.edit.insert)
+        }
+    }
+
+    fn fixed(done: Do) -> (usize, String) {
+        match done {
+            Do::Fix(edit, _) => (edit.delete, edit.insert),
+            other => panic!("not fixed: {other:?}"),
         }
     }
 
     #[test]
-    fn a_word_is_fixed_and_put_back() {
-        let d = Detector::new(&Layout::us_qwerty(), &Layout::kedmanee());
-        let mut f = Fixer::new();
-        let mut go = |k: Key| key_down(&mut f, &d, false, &k);
-        for c in ["l", ";", "y", "l", "f", "u"] {
-            assert_eq!(go(key(0, 0, c)), Do::Pass);
-        }
-        let Do::Fix(edit) = go(key(sys::DELETE, sys::SHIFT, "\u{7f}")) else {
-            panic!("not fixed");
-        };
-        assert_eq!((edit.delete, edit.insert.as_str()), (6, "สวัสดี"));
-        let Do::Fix(back) = go(key(sys::DELETE, sys::SHIFT, "\u{7f}")) else {
-            panic!("not put back");
-        };
-        assert_eq!(back.insert, "l;ylfu");
+    fn by_hand_and_back() {
+        let mut t = Typist::new(Mode::Manual);
+        t.types(HELLO);
+        assert_eq!(t.offers(), None);
+        let fix = t.key(sys::DELETE, sys::SHIFT, "\u{7f}");
+        assert_eq!(fixed(fix), (6, "สวัสดี".into()));
+        let back = t.key(sys::DELETE, sys::SHIFT, "\u{7f}");
+        assert_eq!(fixed(back).1, HELLO);
         // An arrow key: what was typed is no longer before the caret.
-        assert_eq!(go(key(123, 0, "\u{F702}")), Do::Pass);
-        assert_eq!(go(key(sys::DELETE, sys::SHIFT, "\u{7f}")), Do::Pass);
+        assert_eq!(t.key(123, 0, "\u{F702}"), Do::Pass);
+        assert_eq!(t.key(sys::DELETE, sys::SHIFT, "\u{7f}"), Do::Pass);
+    }
+
+    #[test]
+    fn tab_takes_the_offer_only_if_it_can_be_seen() {
+        let mut t = Typist::new(Mode::Suggest);
+        t.types(HELLO);
+        assert_eq!(t.offers(), Some("สวัสดี"));
+        t.seen = false;
+        assert_eq!(t.key(sys::TAB, 0, "\t"), Do::Pass);
+        t.types(HELLO);
+        t.seen = true;
+        let fix = t.key(sys::TAB, 0, "\t");
+        assert_eq!(fixed(fix), (6, "สวัสดี".into()));
+        assert_eq!(t.offers(), None);
+        // The next Tab is the app's.
+        assert_eq!(t.key(sys::TAB, 0, "\t"), Do::Pass);
+    }
+
+    #[test]
+    fn escape_three_times_leaves_a_word_alone() {
+        let mut t = Typist::new(Mode::Suggest);
+        for _ in 0..3 {
+            t.types(HELLO);
+            assert!(t.offers().is_some());
+            assert_eq!(t.key(sys::ESCAPE, 0, "\u{1b}"), Do::Eat);
+            assert_eq!(t.offers(), None);
+            assert_eq!(t.key(sys::SPACE, 0, " "), Do::Pass);
+        }
+        t.types(HELLO);
+        assert_eq!(t.offers(), None);
+        assert!(t.s.config.leaves_alone(HELLO));
+    }
+
+    #[test]
+    fn auto_fixes_on_space_but_not_an_escaped_word() {
+        let mut t = Typist::new(Mode::Auto);
+        t.s.config.switch_midword = false;
+        t.types(HELLO);
+        let fix = t.key(sys::SPACE, 0, " ");
+        assert_eq!(fixed(fix), (6, "สวัสดี ".into()));
+        t.types(HELLO);
+        assert_eq!(t.key(sys::ESCAPE, 0, "\u{1b}"), Do::Eat);
+        assert_eq!(t.key(sys::SPACE, 0, " "), Do::Pass);
+    }
+
+    #[test]
+    fn off_and_paused_keep_nothing() {
+        for paused in [true, false] {
+            let mut t = Typist::new(Mode::Auto);
+            t.s.paused = paused;
+            t.s.gate = Gate::Off;
+            t.types(HELLO);
+            assert_eq!(t.offers(), None);
+            assert!(t.s.fixer.is_empty());
+            assert_eq!(t.key(sys::DELETE, sys::SHIFT, "\u{7f}"), Do::Pass);
+        }
+    }
+
+    #[test]
+    fn quiet_apps_get_no_bubble_but_the_key_works() {
+        let mut t = Typist::new(Mode::Auto);
+        t.s.gate = Gate::Quiet;
+        t.types(HELLO);
+        assert_eq!(t.offers(), None);
+        assert_eq!(t.key(sys::SPACE, 0, " "), Do::Pass);
+        let fix = t.key(sys::DELETE, sys::SHIFT, "\u{7f}");
+        assert_eq!(fixed(fix).1, "สวัสดี ");
+    }
+
+    #[test]
+    fn shift_tapped_twice() {
+        let mut t = Typist::new(Mode::Suggest);
+        t.types(HELLO);
+        let shift = |flags| Key {
+            code: sys::SHIFT_KEY,
+            flags,
+            text: String::new(),
+        };
+        let tap = |t: &mut Typist, ms| {
+            assert_eq!(t.s.flags(&t.d, &shift(sys::SHIFT), ms), Do::Pass);
+            t.s.flags(&t.d, &shift(0), ms + 50)
+        };
+        assert_eq!(tap(&mut t, 1000), Do::Pass);
+        assert_eq!(tap(&mut t, 1200), Do::Pass, "off unless turned on");
+        t.s.config.double_shift = true;
+        assert_eq!(tap(&mut t, 2000), Do::Pass);
+        assert_eq!(fixed(tap(&mut t, 2200)).1, "สวัสดี");
     }
 }

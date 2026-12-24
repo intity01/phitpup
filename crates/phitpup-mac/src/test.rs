@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use phitpup_core::model::Lang;
 
-use crate::sys;
+use crate::{ax, sys};
 
 /// The keys of l;ylfu, which is สวัสดี on the Thai keyboard.
 const HELLO: [u16; 6] = [37, 41, 16, 37, 3, 32];
@@ -36,14 +36,19 @@ fn close() {
 struct Running(Child);
 
 impl Running {
-    fn start(auto: bool) -> Result<Running, String> {
+    /// With settings of its own, and on `page` of its window if asked.
+    fn start(settings: &str, page: Option<&str>) -> Result<Running, String> {
         let me = std::env::current_exe().map_err(|e| e.to_string())?;
+        let file = std::env::temp_dir().join("phitpup-test.toml");
+        let settings = format!("language = \"th\"\n{settings}\n");
+        std::fs::write(&file, settings).map_err(|e| e.to_string())?;
         let mut child = Command::new(me)
-            .args(auto.then_some("--auto"))
+            .args(page.map(|p| ["--page", p]).into_iter().flatten())
+            .env("PHITPUP_CONFIG", file)
             .stdin(Stdio::null())
             .spawn()
             .map_err(|e| e.to_string())?;
-        pause(1500);
+        pause(2000);
         match child.try_wait() {
             Ok(None) => Ok(Running(child)),
             _ => Err("PhitPup did not keep running".into()),
@@ -58,24 +63,7 @@ impl Drop for Running {
     }
 }
 
-/// An empty document in front, typed into with the English keyboard.
-fn fresh() -> Result<(), String> {
-    close();
-    let file = std::env::temp_dir().join("phitpup-test.txt");
-    std::fs::write(&file, "").map_err(|e| e.to_string())?;
-    let file = file.to_str().ok_or("the test file has an odd name")?;
-    // -F: without the windows it had open last time.
-    if !command("open", &["-F", "-a", "TextEdit", file])? {
-        return Err("TextEdit did not open".into());
-    }
-    // Ready once the empty page has the focus.
-    let ready = (0..40).any(|_| {
-        pause(250);
-        sys::focused_text().as_deref() == Some("")
-    });
-    if !ready {
-        return Err(format!("no empty page: {:?}", sys::focused_text()));
-    }
+fn english() -> Result<(), String> {
     if !sys::select(Lang::English) {
         return Err("no English keyboard is turned on".into());
     }
@@ -83,29 +71,62 @@ fn fresh() -> Result<(), String> {
     Ok(())
 }
 
+/// A document with `text` in front, typed into with the English keyboard.
+fn page_with(text: &str) -> Result<(), String> {
+    close();
+    let file = std::env::temp_dir().join("phitpup-test.txt");
+    std::fs::write(&file, text).map_err(|e| e.to_string())?;
+    let file = file.to_str().ok_or("the test file has an odd name")?;
+    // -F: without the windows it had open last time.
+    if !command("open", &["-F", "-a", "TextEdit", file])? {
+        return Err("TextEdit did not open".into());
+    }
+    // Ready once the page has the focus.
+    let ready = (0..40).any(|_| {
+        pause(250);
+        ax::focused_text().as_deref() == Some(text)
+    });
+    if !ready {
+        return Err(format!("no page: {:?}", ax::focused_text()));
+    }
+    english()
+}
+
+fn fresh() -> Result<(), String> {
+    page_with("")
+}
+
 /// Waits for the text: a rented Mac can take a second over a few keys. Then
 /// looks once more, for keys that come after it.
 fn holds(expected: &str) -> Result<(), String> {
     let _ = (0..30).any(|_| {
         pause(100);
-        sys::focused_text().as_deref() == Some(expected)
+        ax::focused_text().as_deref() == Some(expected)
     });
     pause(300);
-    match sys::focused_text() {
+    match ax::focused_text() {
         Some(got) if got == expected => Ok(()),
         got => Err(format!("expected {expected:?}, got {got:?}")),
     }
 }
 
+const NONE: u64 = 0;
+
 fn hello() {
     for code in HELLO {
-        sys::press(code, false);
+        sys::press(code, NONE);
         pause(40);
     }
 }
 
+/// The word, and time for the bubble to come.
+fn hello_and_bubble() {
+    hello();
+    pause(700);
+}
+
 fn fix_key() {
-    sys::press(sys::DELETE, true);
+    sys::press(sys::DELETE, sys::SHIFT);
 }
 
 fn by_hand() -> Result<(), String> {
@@ -124,53 +145,158 @@ fn goes_on_in_thai() -> Result<(), String> {
     fix_key();
     holds("สวัสดี")?;
     // The same key again: l on the English keyboard, ส on the Thai one.
-    sys::press(HELLO[0], false);
+    sys::press(HELLO[0], NONE);
     holds("สวัสดีส")
 }
 
 fn on_space() -> Result<(), String> {
     fresh()?;
     hello();
-    sys::press(sys::SPACE, false);
+    sys::press(sys::SPACE, NONE);
     holds("สวัสดี ")
 }
 
 fn nothing_to_fix() -> Result<(), String> {
     fresh()?;
     // "a", an arrow, then the key: a plain Delete.
-    sys::press(0, false);
+    sys::press(0, NONE);
     pause(100);
-    sys::press(123, false);
+    sys::press(123, NONE);
     pause(100);
-    sys::press(124, false);
+    sys::press(124, NONE);
     pause(100);
     fix_key();
     holds("")
 }
 
+fn selected() -> Result<(), String> {
+    page_with("l;ylfu")?;
+    sys::press(0, sys::COMMAND); // A: all of it
+    pause(200);
+    fix_key();
+    holds("สวัสดี")
+}
+
+fn tab_takes() -> Result<(), String> {
+    fresh()?;
+    hello_and_bubble();
+    shot("bubble");
+    sys::press(sys::TAB, NONE);
+    holds("สวัสดี")
+}
+
+fn escape_leaves() -> Result<(), String> {
+    fresh()?;
+    hello_and_bubble();
+    sys::press(sys::ESCAPE, NONE);
+    pause(100);
+    // With the bubble gone, Tab is the app's again.
+    sys::press(sys::TAB, NONE);
+    holds("l;ylfu\t")
+}
+
+fn piece_of_a_word() -> Result<(), String> {
+    page_with("he")?;
+    sys::press(125, sys::COMMAND); // down: to the end
+    pause(200);
+    hello_and_bubble();
+    sys::press(sys::TAB, NONE);
+    holds("hel;ylfu\t")
+}
+
+fn underlined() -> Result<(), String> {
+    fresh()?;
+    hello_and_bubble();
+    shot("underline");
+    sys::press(sys::TAB, NONE);
+    holds("สวัสดี")
+}
+
+/// The box to try it in, in PhitPup's own window.
+fn own_window() -> Result<(), String> {
+    english()?;
+    pause(1500);
+    hello_and_bubble();
+    shot("page-try");
+    sys::press(sys::TAB, NONE);
+    holds("สวัสดี")
+}
+
+/// Where the pictures go, if they are asked for.
+static SHOTS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+fn shot(name: &str) {
+    if let Some(folder) = SHOTS.get() {
+        let _ = command("screencapture", &["-x", &format!("{folder}/{name}.png")]);
+    }
+}
+
 type Case = fn() -> Result<(), String>;
 
-pub fn run() -> Result<(), String> {
+const MANUAL: &str = "mode = \"manual\"";
+const AUTO: &str = "mode = \"auto\"\nswitch_midword = false";
+const LINE: &str = "underline = true";
+
+/// With `shots`, a folder, also takes pictures of the bubble and each page.
+pub fn run(shots: Option<&str>) -> Result<(), String> {
     println!("allowed: {}, keyboard: {}", sys::allowed(), sys::keyboard());
-    let cases: [(&str, bool, Case); 4] = [
-        ("Shift+Delete fixes, and again puts back", false, by_hand),
-        ("The next letter is Thai", false, goes_on_in_thai),
-        ("Space fixes on its own", true, on_space),
-        ("Shift+Delete with nothing to fix", false, nothing_to_fix),
+    if let Some(folder) = shots {
+        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+        let _ = SHOTS.set(folder.into());
+    }
+    let cases: [(&str, &str, Option<&str>, Case); 10] = [
+        (
+            "Shift+Delete fixes, and again puts back",
+            MANUAL,
+            None,
+            by_hand,
+        ),
+        ("The next letter is Thai", MANUAL, None, goes_on_in_thai),
+        (
+            "Shift+Delete with nothing to fix",
+            MANUAL,
+            None,
+            nothing_to_fix,
+        ),
+        (
+            "Shift+Delete fixes what is selected",
+            MANUAL,
+            None,
+            selected,
+        ),
+        ("Space fixes on its own", AUTO, None, on_space),
+        ("Tab takes the word in the bubble", "", None, tab_takes),
+        (
+            "Esc leaves it, and the next Tab is a Tab",
+            "",
+            None,
+            escape_leaves,
+        ),
+        ("No bubble inside a word", "", None, piece_of_a_word),
+        ("Tab takes an underlined word", LINE, None, underlined),
+        ("It works in its own window", "", Some("try"), own_window),
     ];
     let mut failed = 0;
-    for (name, auto, case) in cases {
-        let result = Running::start(auto).and_then(|_running| case());
+    for (name, settings, page, case) in cases {
+        let result = Running::start(settings, page).and_then(|_running| case());
         match result {
             Ok(()) => println!("  ok    {name}"),
             Err(why) => {
                 failed += 1;
+                shot(&format!("fail-{failed}"));
                 println!("  FAIL  {name}: {why}");
             }
         }
     }
-    if failed == 0 {
-        close(); // left open after a failure, for the picture
+    close();
+    if shots.is_some() {
+        let words = "ignore_words = [\"gdp\", \"mvp\"]\nlearned_words = [\"muj\", \"l;ylfu\"]\n\
+                     dismissed_words = [\"covid\"]\noff_apps = [\"com.apple.Music\"]";
+        for page in ["start", "fix", "keys", "apps", "words", "app", "menu"] {
+            let _running = Running::start(words, Some(page))?;
+            pause(1000);
+            shot(&format!("page-{page}"));
+        }
     }
     if failed == 0 {
         Ok(())
