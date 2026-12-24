@@ -239,7 +239,7 @@ version = "0.4.14"
 
 [[package]]
 name = "phitpup-mac"
-version = "0.4.13"
+version = "0.4.14"
 dependencies = [
  "objc2",
  "objc2-app-kit",

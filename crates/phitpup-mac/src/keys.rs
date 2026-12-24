@@ -126,7 +126,7 @@ extern "C" fn on_event(
         && let Some((direction, insert)) = app.detector.selection_fix(&text, spelling)
     {
         let edit = Edit {
-            delete: 0,
+            erase: String::new(),
             insert,
             switch_to: match direction {
                 Some(Direction::ToThai) => Lang::Thai,
@@ -150,11 +150,11 @@ extern "C" fn on_event(
             // Counts only, never the text.
             eprintln!(
                 "[phitpup] fixed: erase {}, type {}, go on in {:?}",
-                edit.delete,
+                edit.delete(),
                 edit.insert.chars().count(),
                 edit.switch_to
             );
-            sys::replace(proxy, edit.delete, &edit.insert);
+            sys::replace(proxy, edit.delete(), &edit.insert);
             ui::fixed(edit.switch_to, on_its_own);
             if kind == sys::FLAGS_CHANGED {
                 return event;
@@ -409,7 +409,7 @@ mod tests {
 
     fn fixed(done: Do) -> (usize, String) {
         match done {
-            Do::Fix(edit, _) => (edit.delete, edit.insert),
+            Do::Fix(edit, _) => (edit.delete(), edit.insert),
             other => panic!("not fixed: {other:?}"),
         }
     }
