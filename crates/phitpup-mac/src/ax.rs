@@ -68,7 +68,8 @@ impl Drop for Cf {
 }
 
 fn owned(r: Ref) -> Option<Cf> {
-    (!r.is_null()).then_some(Cf(r))
+    // Made only when there is one: releasing nothing stops the program.
+    (!r.is_null()).then(|| Cf(r))
 }
 
 impl Cf {
@@ -205,4 +206,14 @@ pub fn place(word: &str) -> Option<Place> {
         word,
         field,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_answer_is_not_released() {
+        assert!(owned(null()).is_none());
+    }
 }

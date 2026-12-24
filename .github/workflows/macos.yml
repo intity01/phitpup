@@ -38,7 +38,7 @@ jobs:
         timeout-minutes: 4
         run: |
           cargo build -q -p phitpup-mac
-          lldb --batch -o run -o 'bt 25' -o kill -- target/debug/phitpup-mac test 2>&1 | tail -60
+          lldb --batch -o run -k 'bt 25' -k 'quit 1' -- target/debug/phitpup-mac test 2>&1 | tail -60
       - uses: actions/upload-artifact@v7
         if: always()
         with:
