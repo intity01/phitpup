@@ -1,17 +1,19 @@
 //! The settings window, opened by clicking the tray icon.
 //!
-//! Five pages: General (on/off, mode, start with Windows, full screen),
-//! Programs (where PhitPup is off or shows no bubble), Words (never
-//! suggested), Shortcuts and About. Every change is saved to `config.toml` at once
-//! and applies right away; the window always shows the running settings, so
+//! Five pages, each the answer to one question: Fixing (when, what, how it
+//! shows), Shortcuts, Programs (where PhitPup is off or shows no bubble),
+//! Words (every word it remembers) and App (language, starting, updates,
+//! help). How to use opens on the first run and from a link under the page
+//! list. Every change is saved to `config.toml` at once and applies right away; the window always shows the running settings, so
 //! changes from the tray menu or the file show up here too.
 //!
 //! Like the bubble it is drawn by hand: shapes are anti-aliased per pixel
 //! into a bitmap, then GDI adds ClearType text on top. The look is a red pen
 //! on paper, as a teacher corrects homework: cream paper (or dark paper in
-//! the dark app theme), hairlines instead of cards, the current page and
-//! choices circled in pen, ticks for switches, Mali for the handwriting
-//! (see [`fonts`](crate::fonts)). It lives on the tray thread.
+//! the dark app theme), hairlines instead of cards, the current page
+//! circled in pen, ticks for switches, Mali for the handwriting (see
+//! [`fonts`](crate::fonts)). The pen's red is only for those marks and for
+//! corrections; the choice that is on has a box in ink. It lives on the tray thread.
 
 mod input;
 pub(crate) mod menu;
@@ -23,6 +25,7 @@ mod shots;
 #[cfg(test)]
 mod tests;
 mod theme;
+mod trial;
 
 use std::cell::RefCell;
 
@@ -50,30 +53,30 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use crate::bubble;
 use crate::i18n::t;
 use input::{char_typed, click, key_down, mouse_at};
-pub use pages::about::group_digits;
+pub use pages::app::group_digits;
 use render::{invalidate, paint};
 use theme::{BLINK, Fonts, H, R, STYLE, W, WM_MOUSELEAVE, theme_frame};
+use trial::Trial;
 
 use crate::wide::wide;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Page {
-    /// How to use PhitPup; what the first run opens on.
+    /// How to use PhitPup; what the first run opens on. Not in the list.
     Start,
-    General,
+    Fixing,
+    Shortcuts,
     Programs,
     Words,
-    Shortcuts,
-    About,
+    App,
 }
 
-const PAGES: [(Page, &str); 6] = [
-    (Page::Start, "Getting started"),
-    (Page::General, "General"),
+const PAGES: [(Page, &str); 5] = [
+    (Page::Fixing, "Fixing"),
+    (Page::Shortcuts, "Shortcuts"),
     (Page::Programs, "Programs"),
     (Page::Words, "Words"),
-    (Page::Shortcuts, "Shortcuts"),
-    (Page::About, "About"),
+    (Page::App, "App"),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -109,27 +112,32 @@ enum Hit {
     /// Built-in editor `i` of [`editors`]: bubble on or off.
     EditorBubble(usize),
     RemoveProgram(usize),
+    /// The line to write on: a word on Words, anything on How to use.
     Input,
     AddWord,
     RemoveWord(usize),
     RemoveLearned(usize),
     RemoveAuto(usize),
     RemoveOwn(usize),
+    /// Counted word `i` of [`Config::counting`](phitpup_core::config::Config::counting).
+    RemoveCount(usize),
     Learn,
     LearnAuto,
     LearnOwn,
-    /// Forgets every word PhitPup learned on its own.
-    ClearLearned,
+    /// Asks before [`Hit::Forget`].
+    AskForget,
+    /// Forgets every word PhitPup remembers.
+    Forget,
+    /// The answer that forgets nothing.
+    Keep,
     Change(Which),
     ResetKeys,
-    /// Opens Notepad to try PhitPup in.
+    /// Types the example on How to use.
     TryIt,
     /// Whether ~ switches between Thai and English (a Windows setting).
     GraveSwitch,
     ShowLanguage,
     SwitchMidword,
-    /// Opens or folds the opt-in learning switches on the Words page.
-    Advanced,
 }
 
 struct Win {
@@ -156,11 +164,21 @@ struct Win {
     note: Option<String>,
     /// What the keyboard focus ring is on (Tab moves it).
     kb: Option<Hit>,
-    /// Whether the Words page shows its opt-in learning switches.
-    advanced: bool,
+    /// What is typed on the How to use page.
+    trial: Trial,
+    /// The last key was a shortcut there: the letter that comes with it is
+    /// not typed.
+    eat: bool,
+    /// Asking whether to forget every word.
+    asking: bool,
 }
 
 impl Win {
+    /// Whether what is typed goes into the line on the page.
+    fn typing(&self) -> bool {
+        self.focus && matches!(self.page, Page::Words | Page::Start)
+    }
+
     fn scale(&self) -> f32 {
         self.dpi as f32 / 96.0
     }
@@ -233,7 +251,7 @@ pub fn welcome() {
 /// Opens the window on the screen with the mouse pointer, or brings it to
 /// the front if it is already open.
 pub fn open() {
-    open_on(Page::General);
+    open_on(Page::Fixing);
 }
 
 fn open_on(page: Page) {
@@ -318,12 +336,14 @@ fn open_on(page: Page) {
                 hits: Vec::new(),
                 input: None,
                 draft: String::new(),
-                focus: false,
+                focus: page == Page::Start,
                 caret_on: true,
                 capture: None,
                 note: None,
                 kb: None,
-                advanced: false,
+                trial: Trial::default(),
+                eat: false,
+                asking: false,
             })
         });
         debug!("settings window opened");
@@ -424,7 +444,7 @@ unsafe extern "system" fn window_proc(
         WM_TIMER if wparam == BLINK => {
             let blink = with(|w| {
                 w.caret_on = !w.caret_on;
-                w.focus && w.page == Page::Words
+                w.typing()
             });
             if let Some(true) = blink {
                 invalidate(hwnd);

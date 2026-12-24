@@ -34,7 +34,89 @@ fn count(counts: &mut Vec<String>, word: String) -> usize {
     counts.iter().filter(|w| *w == last).count()
 }
 
+/// What is counted about a word before PhitPup does something about it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Count {
+    /// Esc hid its suggestion (`dismissed_words`).
+    Hidden,
+    /// Its fix was taken (`accepted_words`).
+    Taken,
+    /// It was typed on past (`passed_words`).
+    Passed,
+}
+
+impl Count {
+    pub const ALL: [Count; 3] = [Count::Hidden, Count::Taken, Count::Passed];
+
+    /// How many times it takes.
+    pub fn of(self) -> usize {
+        match self {
+            Count::Hidden => DISMISSALS,
+            Count::Taken => AUTO_AFTER,
+            Count::Passed => OWN_AFTER,
+        }
+    }
+}
+
 impl Config {
+    fn counted(&mut self, what: Count) -> &mut Vec<String> {
+        match what {
+            Count::Hidden => &mut self.dismissed_words,
+            Count::Taken => &mut self.accepted_words,
+            Count::Passed => &mut self.passed_words,
+        }
+    }
+
+    /// The words still being counted, each once for each thing that is
+    /// counted, with how many times so far.
+    pub fn counting(&self) -> Vec<(String, Count, usize)> {
+        let mut found: Vec<(String, Count, usize)> = Vec::new();
+        let lists = [
+            &self.dismissed_words,
+            &self.accepted_words,
+            &self.passed_words,
+        ];
+        for (list, what) in lists.into_iter().zip(Count::ALL) {
+            for word in list {
+                match found.iter_mut().find(|f| f.0 == *word && f.1 == what) {
+                    Some(f) => f.2 += 1,
+                    None => found.push((word.clone(), what, 1)),
+                }
+            }
+        }
+        found
+    }
+
+    /// Starts counting `word` from nothing again.
+    pub fn forget_count(&mut self, word: &str, what: Count) {
+        self.counted(what).retain(|w| w != word);
+    }
+
+    /// Forgets every word: the chosen, the learned and the counted.
+    pub fn forget_words(&mut self) {
+        self.ignore_words.clear();
+        self.own_words.clear();
+        self.learned_words.clear();
+        self.auto_words.clear();
+        for what in Count::ALL {
+            self.counted(what).clear();
+        }
+    }
+
+    /// Whether any word is in the settings file.
+    pub fn has_words(&self) -> bool {
+        let lists = [
+            &self.ignore_words,
+            &self.own_words,
+            &self.learned_words,
+            &self.auto_words,
+            &self.dismissed_words,
+            &self.accepted_words,
+            &self.passed_words,
+        ];
+        lists.iter().any(|l| !l.is_empty())
+    }
+
     /// Leave `word` alone from now on (it moves out of the learned words).
     /// False if it was already there or cannot be stored.
     pub fn ignore(&mut self, word: &str) -> bool {

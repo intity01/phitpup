@@ -84,6 +84,7 @@ pub fn run(root: &Path, args: &[String]) {
         clipboard: clipboard_text(),
         phitpup: None,
         target: Target::Notepad,
+        browser: PathBuf::from(EDGE),
         quiet: false,
         window: None,
         launched: None,
@@ -291,7 +292,7 @@ fn settings_window(run: &Run) -> Result<(), String> {
 }
 
 /// Switches `hwnd` to the Thai layout and waits until it has.
-fn thai(hwnd: HWND) -> Result<(), String> {
+pub(super) fn thai(hwnd: HWND) -> Result<(), String> {
     // SAFETY: plain layout calls; 0x041E is Thai Kedmanee.
     unsafe {
         let th = LoadKeyboardLayoutW(wide("0000041E").as_ptr(), 0);

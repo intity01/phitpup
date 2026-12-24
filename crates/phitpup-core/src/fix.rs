@@ -27,7 +27,10 @@ use crate::model::Lang;
 use crate::{Detector, Direction, Thresholds, thai, typo};
 
 mod act;
+mod held;
 mod words;
+
+pub use held::{held, may_be_refused};
 
 use words::*;
 
@@ -38,11 +41,20 @@ pub const MAX_WORDS: usize = 8;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Edit {
-    /// Characters (code points) to erase with Backspace.
-    pub delete: usize,
+    /// The text before the caret this edit erases, as it was typed. The
+    /// field may hold less of it (see [`held`]).
+    pub erase: String,
     pub insert: String,
     /// Keyboard layout to switch to afterwards, so typing continues correctly.
     pub switch_to: Lang,
+}
+
+impl Edit {
+    /// Characters (code points) to erase with Backspace, if the field holds
+    /// all of [`erase`](Self::erase).
+    pub fn delete(&self) -> usize {
+        self.erase.chars().count()
+    }
 }
 
 /// What kind of slip a suggestion fixes.
@@ -126,6 +138,10 @@ pub struct Fixer {
     /// front end knows to look again, and a late answer is not used for
     /// another place.
     epoch: u64,
+    /// Counts everything the person did to the buffer.
+    keys: u64,
+    /// The longest the buffer has been in this epoch.
+    peak: usize,
 }
 
 impl Fixer {
@@ -134,6 +150,7 @@ impl Fixer {
     }
 
     pub fn typed(&mut self, text: &str) {
+        self.keys += 1;
         self.keep_pending();
         self.session = None;
         self.undo = None;
@@ -144,9 +161,11 @@ impl Fixer {
         if self.buf.len() > MAX_CHARS {
             self.buf.drain(..self.buf.len() - MAX_CHARS);
         }
+        self.peak = self.peak.max(self.buf.len());
     }
 
     pub fn backspace(&mut self) {
+        self.keys += 1;
         self.pending = None; // erasing the fix is not keeping it
         self.session = None;
         self.undo = None;
@@ -157,18 +176,21 @@ impl Fixer {
             // Erased something typed before we were watching: the text
             // before the caret is not what it was.
             self.joined = false;
+            self.peak = 0;
             self.epoch += 1;
         }
     }
 
     /// The caret moved somewhere we cannot follow.
     pub fn reset(&mut self) {
+        self.keys += 1;
         self.keep_pending();
         self.kept = None;
         self.buf.clear();
         self.session = None;
         self.undo = None;
         self.joined = false;
+        self.peak = 0;
         self.epoch += 1;
     }
 
@@ -178,6 +200,20 @@ impl Fixer {
         self.epoch
     }
 
+    /// Changes with every letter, Backspace and move of the caret, also when
+    /// the text ends up as it was: an answer about the text is only good
+    /// while this stays the same.
+    pub fn keys(&self) -> u64 {
+        self.keys
+    }
+
+    /// Whether something was erased and not yet made up for by typing. The
+    /// app may be a few keys behind and still hold it, and it would look like
+    /// text that was there before the buffer.
+    pub fn shorter(&self) -> bool {
+        self.buf.len() < self.peak
+    }
+
     /// The front end found the character right before the text in the
     /// buffer (`None`: nothing, or it could not tell). A letter of the same
     /// script as what was typed next means the caret was put inside a word:
@@ -185,6 +221,9 @@ impl Fixer {
     /// layout. A letter of the other script is a switch made on purpose,
     /// as in [`last_word`]. Returns whether the first word is now left alone.
     pub fn text_before(&mut self, before: Option<char>) -> bool {
+        if self.shorter() {
+            return self.joined;
+        }
         let (Some(b), Some(&first)) = (before, self.buf.first()) else {
             return self.joined;
         };
@@ -235,13 +274,12 @@ impl Fixer {
         }
         let start = last_word(&self.buf)?;
         let word: String = self.buf[start..].iter().collect();
-        let delete = self.buf.len() - start;
         if let Some((direction, converted)) =
             judge(detector, &word, detector.thresholds, learned, true)
         {
             return Some(Suggestion {
                 edit: Edit {
-                    delete,
+                    erase: word.clone(),
                     insert: converted,
                     switch_to: target(direction),
                 },
@@ -252,7 +290,7 @@ impl Fixer {
         if let Some((insert, switch_to, kind)) = self.other_slip(&word) {
             return Some(Suggestion {
                 edit: Edit {
-                    delete,
+                    erase: word.clone(),
                     insert,
                     switch_to,
                 },
@@ -269,7 +307,7 @@ impl Fixer {
             return Some(Suggestion {
                 word: self.buf[self.buf.len() - n..].iter().collect(),
                 edit: Edit {
-                    delete: n,
+                    erase: self.buf[self.buf.len() - n..].iter().collect(),
                     insert,
                     switch_to: lang,
                 },
@@ -280,7 +318,7 @@ impl Fixer {
         Some(Suggestion {
             word: self.buf[self.buf.len() - n..].iter().collect(),
             edit: Edit {
-                delete: n,
+                erase: self.buf[self.buf.len() - n..].iter().collect(),
                 insert,
                 switch_to: Lang::English,
             },

@@ -68,7 +68,7 @@ const EN = {
   "hint.manual": "Nothing pops up. <kbd>Shift</kbd>+<kbd>Backspace</kbd> fixes the last word; press again to reach further back. Select text first to fix all of it.",
   "try.only": "This box tries layout fixes only. Spelling and Leave it are in the app.",
   "privacy.title": "What you type<br>stays on your computer",
-  "privacy.note": "Not sent, not kept, not remembered",
+  "privacy.note": "What you type never leaves this PC",
   "privacy.p": "The program that sees your keys has no networking code at all. It remembers only the word you are typing and forgets it as soon as you click or switch windows. The updater is a separate file and goes online only when you click Check for updates.",
   "privacy.off": "Turns itself off in password fields, password managers, Remote Desktop and full-screen games. All the code is open to read. <a href=\"privacy.html\">Read the privacy policy</a>",
   "install.title": "Set up in a minute",

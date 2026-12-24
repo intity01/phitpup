@@ -10,6 +10,9 @@
 //! tests that phitpup.exe instead of building one. `cargo xtask e2e resume`
 //! checks that PhitPup hooks the keyboard again after Windows removed its
 //! hook or the PC woke up (see `e2e/resume.rs`); it builds a test build.
+//! `cargo xtask e2e keys` checks that Tab and Shift+Backspace stay PhitPup's
+//! in a page with a list of suggestions and against a rival keyboard hook
+//! (see `e2e/keys.rs`).
 //!
 //! Builds the app, asks a running PhitPup to quit (and starts it again at the
 //! end), and starts the new build with its settings in `target-e2e/home`, so
@@ -23,6 +26,7 @@
 
 mod cases;
 pub(crate) mod io;
+mod keys;
 mod resume;
 mod run;
 mod soak;
@@ -53,8 +57,8 @@ use windows_sys::Win32::System::Threading::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyboardLayout, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
     LoadKeyboardLayoutW, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, SendInput, VK_BACK,
-    VK_CONTROL, VK_DELETE, VK_END, VK_ESCAPE, VK_F24, VK_LEFT, VK_RETURN, VK_SHIFT, VK_SPACE,
-    VK_TAB, VkKeyScanExW,
+    VK_CONTROL, VK_DELETE, VK_END, VK_ESCAPE, VK_F8, VK_F24, VK_LEFT, VK_RETURN, VK_SHIFT,
+    VK_SPACE, VK_TAB, VkKeyScanExW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowW, GetForegroundWindow, GetSystemMetrics, GetWindowRect, GetWindowTextW,
@@ -94,6 +98,10 @@ enum Target {
     NoField,
     /// The open window whose title contains this.
     Window(String),
+    /// A page with a list of suggestions (`true`) or without; see `keys.rs`.
+    Keys(bool),
+    /// A password field with a list of saved passwords under it.
+    Password,
     /// Notepad, with a test build that can remove its own keyboard hook.
     Resume,
 }
@@ -101,12 +109,14 @@ enum Target {
 pub fn run(root: &Path, args: &[String]) {
     let quiet = args.iter().any(|a| a == "--quiet");
     let mut given_exe = None;
+    let mut browser = PathBuf::from(EDGE);
     let mut rest = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--quiet" => {}
             "--exe" => given_exe = it.next().map(PathBuf::from),
+            "--browser" => browser = it.next().map_or(browser, PathBuf::from),
             other => rest.push(other),
         }
     }
@@ -117,9 +127,13 @@ pub fn run(root: &Path, args: &[String]) {
         ["edge"] => Target::Edge,
         ["nofield"] => Target::NoField,
         ["resume"] => Target::Resume,
+        ["keys"] => Target::Keys(true),
+        ["keys", "plain"] => Target::Keys(false),
+        ["password"] => Target::Password,
+        ["rival"] => keys::rival(),
         ["window", title] => Target::Window(title.to_string()),
         _ => fail_early(
-            "usage: cargo xtask e2e [notepad | auto | edge | nofield | resume | window \"<title>\"] [--quiet] [--exe <phitpup.exe>]",
+            "usage: cargo xtask e2e [notepad | auto | edge | nofield | resume | keys [plain] | password | window \"<title>\"] [--quiet] [--exe <phitpup.exe>] [--browser <browser.exe>]",
         ),
     };
     // SAFETY: plain process setting, so screenshots are full size.
@@ -153,6 +167,7 @@ pub fn run(root: &Path, args: &[String]) {
         clipboard: clipboard_text(),
         phitpup: None,
         target,
+        browser,
         quiet,
         window: None,
         launched: None,
@@ -230,6 +245,8 @@ struct Run {
     clipboard: Option<String>,
     phitpup: Option<Child>,
     target: Target,
+    /// For the page of `keys`.
+    browser: PathBuf,
     /// No bubble in this app; only the hotkey works.
     quiet: bool,
     /// The window the keys go to.

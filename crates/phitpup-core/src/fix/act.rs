@@ -39,7 +39,7 @@ impl Fixer {
         };
         self.keep_pending();
         let edit = Edit {
-            delete: self.buf.len() - start,
+            erase: self.buf[start..].iter().collect(),
             insert: converted + sep,
             switch_to,
         };
@@ -92,7 +92,7 @@ impl Fixer {
             .filter(|v| v.flip)?;
         self.keep_pending();
         let edit = Edit {
-            delete: self.buf.len() - start,
+            erase: self.buf[start..].iter().collect(),
             insert: v.converted,
             switch_to: target(v.direction),
         };
@@ -117,7 +117,7 @@ impl Fixer {
             self.rejected = Some(word.trim_end().to_lowercase());
             self.kept = Some(u.start);
             let edit = Edit {
-                delete: self.buf.len() - u.start,
+                erase: self.buf[u.start..].iter().collect(),
                 insert: u.original[u.start..].iter().collect(),
                 switch_to: u.back_to,
             };
@@ -130,7 +130,7 @@ impl Fixer {
             let direction = detector.direction(&tail)?;
             let insert = detector.convert(&tail, direction);
             let edit = Edit {
-                delete: self.buf.len() - start,
+                erase: self.buf[start..].iter().collect(),
                 insert,
                 switch_to: target(direction),
             };
@@ -157,7 +157,7 @@ impl Fixer {
                 let tail: String = s.original[start..].iter().collect();
                 let insert = detector.convert(&tail, s.direction);
                 let edit = Edit {
-                    delete: self.buf.len() - start,
+                    erase: self.buf[start..].iter().collect(),
                     insert,
                     switch_to: target(s.direction),
                 };
@@ -172,7 +172,7 @@ impl Fixer {
             // Nothing further back: put the original text back.
             None => {
                 let edit = Edit {
-                    delete: self.buf.len() - s.start,
+                    erase: self.buf[s.start..].iter().collect(),
                     insert: s.original[s.start..].iter().collect(),
                     switch_to: match s.direction {
                         Direction::ToThai => Lang::English,

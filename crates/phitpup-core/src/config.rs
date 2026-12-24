@@ -9,7 +9,7 @@ use crate::hotkey::Hotkey;
 mod learn;
 mod syntax;
 
-pub use learn::{AUTO_AFTER, DISMISSALS, MAX_LEARNED, OWN_AFTER, forget_long, storable};
+pub use learn::{AUTO_AFTER, Count, DISMISSALS, MAX_LEARNED, OWN_AFTER, forget_long, storable};
 pub use syntax::set;
 use syntax::*;
 

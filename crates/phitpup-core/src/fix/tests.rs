@@ -11,7 +11,7 @@ fn det() -> Detector {
 
 /// Applies an edit to `screen` the way the front end would.
 fn apply(screen: &mut String, e: &Edit) {
-    for _ in 0..e.delete {
+    for _ in 0..e.delete() {
         screen.pop();
     }
     screen.push_str(&e.insert);
@@ -26,7 +26,7 @@ fn fixes_last_word_and_keeps_trailing_space() {
     assert_eq!(
         e,
         Edit {
-            delete: 7,
+            erase: "l;ylfu ".into(),
             insert: "สวัสดี ".into(),
             switch_to: Lang::Thai
         }
@@ -152,7 +152,7 @@ fn auto_fixes_on_space_and_hotkey_undoes() {
     let mut screen = String::from("hello l;ylfu");
     f.typed(&screen);
     let e = f.auto(&d, " ", |_| false, &[]).unwrap();
-    assert_eq!(e.delete, 6);
+    assert_eq!(e.delete(), 6);
     assert_eq!(e.switch_to, Lang::Thai);
     apply(&mut screen, &e);
     assert_eq!(screen, "hello สวัสดี ");
@@ -373,7 +373,7 @@ fn auto_on_enter_fixes_and_can_be_undone() {
     assert_eq!(
         e,
         Edit {
-            delete: 6,
+            erase: "l;ylfu".into(),
             insert: "สวัสดี\n".into(),
             switch_to: Lang::Thai,
         }
@@ -384,7 +384,7 @@ fn auto_on_enter_fixes_and_can_be_undone() {
     assert_eq!(
         undo,
         Edit {
-            delete: 7,
+            erase: "สวัสดี\n".into(),
             insert: "l;ylfu\n".into(),
             switch_to: Lang::English,
         }
@@ -427,4 +427,39 @@ fn word_start_stops_at_newline() {
     let sp: Vec<char> = "hello world ".chars().collect();
     assert_eq!(word_start(&sp, 1), Some(6));
     assert_eq!(word_start(&sp, 2), Some(0));
+}
+
+#[test]
+fn a_letter_and_a_backspace_still_count_as_keys() {
+    let mut f = Fixer::new();
+    f.typed("a");
+    let (epoch, keys) = (f.epoch(), f.keys());
+    f.typed("a");
+    f.backspace();
+    assert_eq!((f.text().as_str(), f.epoch()), ("a", epoch));
+    assert_ne!(f.keys(), keys, "an answer about the text is out of date");
+}
+
+#[test]
+fn an_erased_letter_does_not_make_a_piece() {
+    let d = det();
+    // "ll" and a Backspace: the app may still hold both.
+    let mut f = Fixer::new();
+    f.typed("ll");
+    f.backspace();
+    assert!(f.shorter());
+    assert!(!f.text_before(Some('l')));
+    f.typed(";ylfu");
+    assert!(!f.shorter());
+    assert_eq!(f.suggestion(&d, &[]).unwrap().edit.insert, "สวัสดี");
+
+    // Typed past what was erased, a piece of a word is still known as one.
+    let mut f = Fixer::new();
+    f.typed("ืื");
+    f.backspace();
+    f.typed("่อ");
+    assert!(!f.shorter());
+    assert!(f.suggestion(&d, &[]).is_some(), "judged alone, it is wrong");
+    assert!(f.text_before(Some('พ')));
+    assert_eq!(f.suggestion(&d, &[]), None);
 }

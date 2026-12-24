@@ -77,7 +77,7 @@ fn dpi_shots() {
         let s = dpi as f32 / 96.0;
         for (lang, language) in [("th", Language::Thai), ("en", Language::English)] {
             crate::i18n::set(language);
-            let mut win = test_win(Page::General, dpi, false, 0.0);
+            let mut win = test_win(Page::Fixing, dpi, false, 0.0);
             win.mouse = None;
             win.kb = None;
             let (w, h) = ((W * s).round() as i32, (H * s).round() as i32);

@@ -23,6 +23,7 @@ use crate::{bubble, clipboard, context, edit, hook, inject, layout, power, setti
 
 mod fix;
 
+pub(crate) use fix::switch_to;
 use fix::*;
 
 /// Posted by the hook to the worker: the user pressed Shift+Backspace.
@@ -218,7 +219,12 @@ fn worker(tx: mpsc::Sender<u32>) {
                 WM_FIX => fix(owner, msg.wParam == 1),
                 WM_BUBBLE => bubble::schedule(),
                 WM_ACCEPT => accept(msg.wParam == 1),
-                WM_SAVE => settings::save(&APP.get().unwrap().config.lock().unwrap().clone()),
+                WM_SAVE => {
+                    // Copied first: the hook takes this lock on every key
+                    // and must not wait for the disk.
+                    let config = APP.get().unwrap().config.lock().unwrap().clone();
+                    settings::save(&config);
+                }
                 WM_PROBE => probe(),
                 _ => {}
             }

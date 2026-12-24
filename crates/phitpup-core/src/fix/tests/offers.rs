@@ -14,7 +14,7 @@ fn suggests_while_typing_and_accepts() {
     assert_eq!(
         s.edit,
         Edit {
-            delete: 6,
+            erase: "l;ylfu".into(),
             insert: "สวัสดี".into(),
             switch_to: Lang::Thai
         }
@@ -50,7 +50,7 @@ fn a_run_of_thai_then_latin_is_judged_from_the_switch() {
         (s.word.as_str(), s.edit.insert.as_str()),
         ("l;ylfu", "สวัสดี")
     );
-    assert_eq!(s.edit.delete, 6);
+    assert_eq!(s.edit.delete(), 6);
     for typed in ["ใช้app", "เปิดExcel", "ดูyoutube"] {
         let mut f = Fixer::new();
         f.typed(typed);

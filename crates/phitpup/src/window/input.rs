@@ -1,4 +1,4 @@
-use phitpup_core::config::{self, Config};
+use phitpup_core::config::{self, Config, Mode};
 use phitpup_core::hotkey::{self, Hotkey, VK_ESCAPE};
 use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, POINT};
 use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
@@ -12,7 +12,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     TPM_LEFTALIGN, TPM_RETURNCMD, TPM_TOPALIGN, TrackPopupMenu, WM_NULL, WS_EX_TOOLWINDOW,
 };
 
-use super::pages::{config as load_config, edit, editors, programs};
+use super::pages::{config as load_config, detector, edit, editors, programs};
 use super::render::invalidate;
 use super::theme::{H, MAX_WORD, R};
 use super::{Hit, Page, Which, relabel, with};
@@ -22,7 +22,8 @@ use crate::{clipboard, context, settings, tray, update};
 
 pub(super) fn click(hwnd: HWND, hit: Option<Hit>) {
     with(|w| {
-        w.focus = w.page == Page::Words && matches!(hit, Some(Hit::Input | Hit::AddWord));
+        w.focus = matches!(hit, Some(Hit::Input | Hit::AddWord | Hit::TryIt));
+        w.asking = matches!(hit, Some(Hit::AskForget));
         w.caret_on = true;
         if !matches!(hit, Some(Hit::Change(_))) {
             w.capture = None;
@@ -40,7 +41,7 @@ pub(super) fn click(hwnd: HWND, hit: Option<Hit>) {
             with(|w| {
                 w.page = page;
                 w.scroll = 0.0;
-                w.focus = page == Page::Words;
+                w.focus = page == Page::Start;
             });
         }
         Hit::On => tray::toggle_pause(),
@@ -56,9 +57,6 @@ pub(super) fn click(hwnd: HWND, hit: Option<Hit>) {
         Hit::BubbleAbove => edit(|c| c.bubble_above = !c.bubble_above),
         Hit::ShowLanguage => edit(|c| c.show_language = !c.show_language),
         Hit::SwitchMidword => edit(|c| c.switch_midword = !c.switch_midword),
-        Hit::Advanced => {
-            with(|w| w.advanced = !w.advanced);
-        }
         Hit::DoubleShift => edit(|c| c.double_shift = !c.double_shift),
         Hit::Startup => settings::toggle_start_with_windows(),
         Hit::Fullscreen => edit(|c| c.off_in_fullscreen = !c.off_in_fullscreen),
@@ -118,13 +116,13 @@ pub(super) fn click(hwnd: HWND, hit: Option<Hit>) {
                 c.own_words.remove(i);
             }
         }),
-        Hit::ClearLearned => edit(|c| {
-            c.dismissed_words.clear();
-            c.accepted_words.clear();
-            c.auto_words.clear();
-            c.passed_words.clear();
-            c.own_words.clear();
+        Hit::RemoveCount(i) => edit(|c| {
+            if let Some((word, what, _)) = c.counting().get(i) {
+                c.forget_count(word, *what);
+            }
         }),
+        Hit::AskForget | Hit::Keep => {}
+        Hit::Forget => edit(Config::forget_words),
         Hit::RemoveWord(i) => edit(|c| {
             if i < c.ignore_words.len() {
                 c.ignore_words.remove(i);
@@ -141,7 +139,10 @@ pub(super) fn click(hwnd: HWND, hit: Option<Hit>) {
             });
         }
         Hit::ResetKeys => edit(|c| (c.hotkey, c.accept_key) = (Hotkey::FIX, Hotkey::ACCEPT)),
-        Hit::TryIt => settings::open("notepad.exe"),
+        Hit::TryIt => {
+            let c = load_config();
+            with(|w| w.trial.example(detector(), &c));
+        }
         Hit::GraveSwitch => crate::switch_key::set_grave(!crate::switch_key::grave()),
     }
     invalidate(hwnd);
@@ -339,10 +340,49 @@ fn navigate(hwnd: HWND, vk: u16, typing: bool) -> bool {
     }
 }
 
+/// The keys that fix, in the line on the How to use page. False if `key` is
+/// not one of them there now.
+fn try_key(key: Hotkey) -> bool {
+    let c = load_config();
+    let lang = with(|w| {
+        if w.page != Page::Start {
+            return None;
+        }
+        let offered = c.mode != Mode::Manual && w.trial.offer().is_some();
+        let lang = if key == c.hotkey {
+            w.trial.hotkey(detector())
+        } else if key == c.accept_key && offered {
+            w.trial.take()
+        } else if key == Hotkey::new(false, false, false, VK_ESCAPE) && offered {
+            w.trial.leave();
+            None
+        } else {
+            return None;
+        };
+        w.eat = true;
+        Some(lang)
+    })
+    .flatten();
+    if let Some(Some(lang)) = lang {
+        crate::app::switch_to(lang);
+    }
+    lang.is_some()
+}
+
 pub(super) fn key_down(hwnd: HWND, vk: u16) -> bool {
-    let Some((capture, focus)) = with(|w| (w.capture, w.focus && w.page == Page::Words)) else {
+    let Some((capture, focus)) = with(|w| {
+        w.eat = false;
+        (w.capture, w.typing())
+    }) else {
         return false;
     };
+    // SAFETY: plain key-state queries for this thread's input.
+    let held = |k: u16| unsafe { GetKeyState(k.into()) < 0 };
+    let key = Hotkey::new(held(VK_CONTROL), held(VK_SHIFT), held(VK_MENU), vk);
+    if capture.is_none() && focus && try_key(key) {
+        invalidate(hwnd);
+        return true;
+    }
     let Some(which) = capture else {
         if focus && vk == VK_ESCAPE {
             with(|w| w.focus = false);
@@ -367,9 +407,6 @@ pub(super) fn key_down(hwnd: HWND, vk: u16) -> bool {
     if modifier.contains(&vk) {
         return true;
     }
-    // SAFETY: plain key-state queries for this thread's input.
-    let held = |k: u16| unsafe { GetKeyState(k.into()) < 0 };
-    let key = Hotkey::new(held(VK_CONTROL), held(VK_SHIFT), held(VK_MENU), vk);
     let c = load_config();
     let other = match which {
         Which::Fix => c.accept_key,
@@ -399,10 +436,30 @@ pub(super) fn key_down(hwnd: HWND, vk: u16) -> bool {
     true
 }
 
-/// Typing into the Words field.
+/// Typing into the line on the page.
 pub(super) fn char_typed(hwnd: HWND, ch: u32) {
-    let typing = with(|w| w.focus && w.page == Page::Words && w.capture.is_none());
-    if typing != Some(true) {
+    let page = with(|w| {
+        let eaten = std::mem::take(&mut w.eat);
+        (w.typing() && w.capture.is_none() && !eaten).then_some(w.page)
+    });
+    let Some(page) = page.flatten() else {
+        return;
+    };
+    if page == Page::Start {
+        let c = load_config();
+        let lang = with(|w| {
+            w.caret_on = true;
+            match char::from_u32(ch) {
+                Some('\u{8}') => w.trial.backspace(detector(), &c),
+                Some(ch) if !ch.is_control() => return w.trial.typed(ch, detector(), &c),
+                _ => {}
+            }
+            None
+        });
+        if let Some(Some(lang)) = lang {
+            crate::app::switch_to(lang);
+        }
+        invalidate(hwnd);
         return;
     }
     match ch {

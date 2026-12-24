@@ -25,6 +25,8 @@ pub(super) const SIDEBAR: f32 = 240.0;
 pub(super) const LEFT: f32 = 264.0;
 pub(super) const RIGHT: f32 = W - 32.0;
 pub(super) const WIDTH: f32 = RIGHT - LEFT;
+/// How high one setting is.
+pub(super) const ROW: f32 = 52.0;
 /// Longest word the Words page accepts.
 pub(super) const MAX_WORD: usize = 40;
 
@@ -52,11 +54,12 @@ pub(super) struct Palette {
     pub(super) border: Rgb,
     pub(super) text: Rgb,
     pub(super) sub: Rgb,
-    pub(super) faint: Rgb,
     pub(super) nav: Rgb,
     pub(super) control_hover: Rgb,
     pub(super) control_border: Rgb,
     pub(super) accent: Rgb,
+    /// The pen for small letters, which need more contrast.
+    pub(super) pen_text: Rgb,
     pub(super) key: Rgb,
     pub(super) key_border: Rgb,
     pub(super) error: Rgb,
@@ -70,11 +73,11 @@ pub(super) const LIGHT: Palette = Palette {
     border: hex(0xE6DED2),
     text: hex(0x221F1C),
     sub: hex(0x6A625A),
-    faint: hex(0x8C847B),
     nav: hex(0xF3ECE1),
     control_hover: hex(0xF5EFE5),
     control_border: hex(0xCFC6BA),
     accent: hex(0xD93A12),
+    pen_text: hex(0xC22F0D),
     key: hex(0xFFFDF8),
     key_border: hex(0xCFC6BA),
     error: hex(0xB3261E),
@@ -87,11 +90,11 @@ pub(super) const DARK: Palette = Palette {
     border: hex(0x3A3530),
     text: hex(0xF3EEE7),
     sub: hex(0xB3AAA0),
-    faint: hex(0x8C847B),
     nav: hex(0x2A2622),
     control_hover: hex(0x332E29),
     control_border: hex(0x4A443E),
     accent: hex(0xFF7A52),
+    pen_text: hex(0xFF7A52),
     key: hex(0x2A2622),
     key_border: hex(0x4A443E),
     error: hex(0xFF8A80),
@@ -143,6 +146,8 @@ pub(super) enum F {
     /// The red pen's handwriting.
     Pen,
     PenBig,
+    /// Above a group of settings.
+    Head,
 }
 
 const SANS: &[&str] = &[fonts::SANS, "Leelawadee UI"];
@@ -155,7 +160,7 @@ const FW_MEDIUM: u32 = 500;
 
 /// (size in px at 96 DPI, weight, faces to try in order) for each [`F`].
 /// The first faces are bundled ([`fonts`]); the others are fallbacks.
-const FONTS: [(i32, u32, &[&str]); 10] = [
+const FONTS: [(i32, u32, &[&str]); 11] = [
     (30, FW_BOLD, SERIF),
     (14, FW_NORMAL, SANS),
     (14, FW_MEDIUM, MEDIUM),
@@ -166,6 +171,7 @@ const FONTS: [(i32, u32, &[&str]); 10] = [
     (10, FW_NORMAL, ICONS),
     (16, FW_SEMIBOLD, PEN),
     (22, FW_SEMIBOLD, PEN),
+    (17, FW_BOLD, SERIF),
 ];
 
 pub(super) struct Fonts([HFONT; FONTS.len()]);

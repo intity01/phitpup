@@ -12,21 +12,25 @@
 //! with UI Automation on a thread of their own, woken by focus changes, so
 //! the keyboard hook never waits on another program.
 
+use std::cell::{Cell, RefCell};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
 use windows_sys::Win32::System::Threading::{
-    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    GetCurrentThreadId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    QueryFullProcessImageNameW,
 };
 use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, EVENT_OBJECT_FOCUS, EVENT_SYSTEM_FOREGROUND, EnumWindows, GUITHREADINFO,
-    GetClassNameW, GetGUIThreadInfo, GetMessageW, GetWindowRect, GetWindowThreadProcessId,
-    IsWindowVisible, IsZoomed, MSG, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+    GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetMessageW, GetWindowRect,
+    GetWindowThreadProcessId, IsWindowVisible, IsZoomed, MSG, PM_NOREMOVE, PM_REMOVE, PeekMessageW,
+    PostThreadMessageW, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP,
 };
 
 use crate::{App, layout, uia};
@@ -115,8 +119,22 @@ static WINDOW: Mutex<Window> = Mutex::new(Window {
     verdict: Gate::On,
     shell: false,
 });
-/// UI Automation says the focused element is a password field.
-static PASSWORD: AtomicBool = AtomicBool::new(false);
+/// What the thread that follows the focus last said, as [`said`] packs it:
+/// one value, so that a key never sees the answer for one window together
+/// with the name of another. PhitPup is on only where this says that the
+/// window in front has no password field under the caret.
+static FOCUS: AtomicU64 = AtomicU64::new(ASKING);
+/// [`FOCUS`] until the thread has spoken, and while it asks.
+const ASKING: u64 = 1;
+/// [`FOCUS`] when no answer came: the next key has it asked again.
+const UNSURE: u64 = 1 << 41;
+/// [`FOCUS`] when UI Automation is not there, so nobody will ever answer.
+const NOBODY: u64 = 1 << 40;
+
+/// The answer for the window `fg`. Window handles fit in 32 bits.
+fn said(fg: isize, password: bool) -> u64 {
+    u64::from(fg as u32) << 1 | u64::from(password)
+}
 /// UI Automation says the focused element is a box for typing in. Until it
 /// has said anything, assume so, as before it was asked.
 static FIELD: AtomicBool = AtomicBool::new(true);
@@ -167,8 +185,19 @@ pub fn gate(app: &App, fg: HWND) -> Gate {
     if let Gate::Off(_) = verdict {
         return verdict;
     }
-    if PASSWORD.load(Ordering::Relaxed) || layout::focus_is_password() {
+    if layout::focus_is_password() {
         return Gate::Off("password field");
+    }
+    match FOCUS.load(Ordering::Relaxed) {
+        NOBODY => {}
+        plain if plain == said(fg as isize, false) => {}
+        focus if focus == ASKING || focus == said(fg as isize, true) => {
+            return Gate::Off("password field");
+        }
+        _ => {
+            look_again();
+            return Gate::Off("the window has not said yet whether this is a password field");
+        }
     }
     if !shell && app.config.lock().unwrap().off_in_fullscreen && fullscreen(fg) {
         return Gate::Off("full-screen window");
@@ -278,10 +307,31 @@ thread_local! {
     static AUTOMATION: Option<uia::Automation> = uia::Automation::new();
 }
 
+/// The thread of [`watch_focus`], and what [`look_again`] posts to it.
+static WATCHER: AtomicU32 = AtomicU32::new(0);
+const WM_LOOK: u32 = WM_APP + 1;
+/// [`WM_LOOK`] is on its way.
+static LOOKING_AGAIN: AtomicBool = AtomicBool::new(false);
+/// The focus moved, or was asked about, since the last question began.
+static MOVED: AtomicBool = AtomicBool::new(false);
+
+/// Has the focus asked about, without waiting. Also from a key, when there
+/// is no answer for the window in front: Windows does not always tell of the
+/// last change when windows come to the front one after another, and PhitPup
+/// would stay off.
+fn look_again() {
+    let thread = WATCHER.load(Ordering::Relaxed);
+    if thread != 0 && !LOOKING_AGAIN.swap(true, Ordering::Relaxed) {
+        // SAFETY: posting to a thread of our own that lives as long as we do.
+        unsafe { PostThreadMessageW(thread, WM_LOOK, 0, 0) };
+    }
+}
+
 /// Starts the thread that follows keyboard focus for password fields.
 pub fn watch_focus() {
     std::thread::spawn(|| {
         if AUTOMATION.with(|a| a.is_none()) {
+            FOCUS.store(NOBODY, Ordering::Relaxed);
             debug!("UI Automation is unavailable; only standard password boxes are detected");
             return;
         }
@@ -300,13 +350,28 @@ pub fn watch_focus() {
                 );
             }
             let mut msg: MSG = std::mem::zeroed();
+            // Makes the queue that `look_again` posts to.
+            PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_NOREMOVE);
+            WATCHER.store(GetCurrentThreadId(), Ordering::Relaxed);
+            // The window that is in front already.
+            look();
             while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
-                DispatchMessageW(&msg);
+                take(&msg);
+                if MOVED.load(Ordering::Relaxed) {
+                    look();
+                }
             }
         }
     });
 }
 
+/// Whether a window of this class is a browser's, or of an app built on one.
+fn is_browser(class: &str) -> bool {
+    class.starts_with("Chrome_WidgetWin") || class == "MozillaWindowClass"
+}
+
+/// Windows calls this while the thread waits for a message, without handing
+/// one over, so one is posted.
 unsafe extern "system" fn focus_changed(
     _hook: HWINEVENTHOOK,
     _event: u32,
@@ -316,25 +381,206 @@ unsafe extern "system" fn focus_changed(
     _thread: u32,
     _time: u32,
 ) {
-    // Until we know, assume the new focus is a password field.
-    let was = PASSWORD.swap(true, Ordering::Relaxed);
-    let now = AUTOMATION.with(|a| a.as_ref().is_some_and(uia::Automation::focus_is_password));
-    PASSWORD.store(now, Ordering::Relaxed);
-    let field = AUTOMATION.with(|a| {
-        a.as_ref()
-            .and_then(uia::Automation::focus)
-            .is_some_and(|f| f.typeable())
+    FOCUS.store(ASKING, Ordering::Relaxed);
+    MOVED.store(true, Ordering::Relaxed);
+    look_again();
+}
+
+fn take(msg: &MSG) {
+    if msg.hwnd.is_null() && msg.message == WM_LOOK {
+        LOOKING_AGAIN.store(false, Ordering::Relaxed);
+        MOVED.store(true, Ordering::Relaxed);
+    } else {
+        // SAFETY: a message this thread was given.
+        unsafe { DispatchMessageW(msg) };
+    }
+}
+
+/// Whether the focus has moved since the question began, as far as Windows
+/// has told.
+fn moved() -> bool {
+    // SAFETY: takes this thread's own messages; the hooks call back in it.
+    unsafe {
+        let mut msg: MSG = std::mem::zeroed();
+        while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+            take(&msg);
+        }
+    }
+    MOVED.load(Ordering::Relaxed)
+}
+
+/// A browser that was asked something: its process, when it was first asked,
+/// and whether it has named a box since.
+struct Browser {
+    pid: u32,
+    since: Instant,
+    ready: bool,
+}
+
+impl Browser {
+    fn is_ready(&self) -> bool {
+        self.ready || self.since.elapsed() >= GET_READY
+    }
+}
+
+/// How long a browser gets to say that a field has the focus. The first
+/// question makes it get its answers ready; until then it says nothing of the
+/// kind. Some never do, so each is waited for once.
+const GET_READY: Duration = Duration::from_secs(3);
+/// How long any window gets when it does not answer.
+const ANSWER: Duration = Duration::from_millis(250);
+
+/// How long after a window came to the front Windows may still say what had
+/// the focus in the one before it.
+const SETTLED: Duration = Duration::from_secs(1);
+
+/// Asks where the focus is in `fg`, in front since `since`, waiting a little
+/// if it cannot say yet. `None` if another window came to the front meanwhile.
+fn ask(
+    a: &uia::Automation,
+    fg: HWND,
+    since: Instant,
+    browser: Option<&Browser>,
+) -> Option<uia::Seen> {
+    let start = Instant::now();
+    let unready = browser.filter(|b| !b.is_ready());
+    let until = unready.map_or(start + ANSWER, |b| {
+        (b.since + GET_READY).max(start + ANSWER)
     });
+    loop {
+        let just = unready.is_some() || since.elapsed() < SETTLED;
+        let seen = a.look(fg as isize, just);
+        // SAFETY: plain query.
+        if unsafe { GetForegroundWindow() } != fg {
+            return None;
+        }
+        let done = if unready.is_some() {
+            seen.names_a_box()
+        } else {
+            matches!(seen.place, uia::Place::Password | uia::Place::Plain)
+        };
+        if done || Instant::now() >= until {
+            return Some(seen);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Whether `place` is a password field. `None` if that is not known.
+fn verdict(place: uia::Place, browser: bool) -> Option<bool> {
+    match place {
+        uia::Place::Password => Some(true),
+        uia::Place::Plain => Some(false),
+        // Of other windows, only a browser's lists hold saved passwords, and
+        // many, such as games, never say what has the focus.
+        uia::Place::List | uia::Place::Nothing => (!browser).then_some(false),
+        uia::Place::Unclear => None,
+    }
+}
+
+/// Finds out where the focus is now. The answer is used only if nothing
+/// moved while it was given, and then all of it at once; until then PhitPup
+/// is off. Only on the thread of [`watch_focus`].
+fn look() {
+    thread_local! {
+        static BROWSERS: RefCell<Vec<Browser>> = const { RefCell::new(Vec::new()) };
+        // The window in front, and since when.
+        static FRONT: Cell<(isize, Option<Instant>)> = const { Cell::new((0, None)) };
+        static WAS: Cell<bool> = const { Cell::new(false) };
+    }
+    FOCUS.store(ASKING, Ordering::Relaxed);
+    let answer = (0..20).find_map(|_| {
+        MOVED.store(false, Ordering::Relaxed);
+        uia::moving();
+        // SAFETY: plain query.
+        let fg = unsafe { GetForegroundWindow() };
+        let since = match FRONT.get() {
+            (window, Some(since)) if window == fg as isize => since,
+            _ => Instant::now(),
+        };
+        FRONT.set((fg as isize, Some(since)));
+        let pid = is_browser(&class_of(fg)).then(|| pid_of(fg));
+        BROWSERS.with_borrow_mut(|all| {
+            let i = pid.map(|pid| {
+                all.iter().position(|b| b.pid == pid).unwrap_or_else(|| {
+                    all.push(Browser {
+                        pid,
+                        since: Instant::now(),
+                        ready: false,
+                    });
+                    all.len() - 1
+                })
+            });
+            let seen = AUTOMATION
+                .with(|a| {
+                    a.as_ref()
+                        .and_then(|a| ask(a, fg, since, i.map(|i| &all[i])))
+                })
+                .filter(|_| !moved())?;
+            if let Some(i) = i {
+                all[i].ready |= seen.names_a_box();
+            }
+            Some((fg, pid.is_some(), seen))
+        })
+    });
+    let Some((fg, browser, seen)) = answer else {
+        FOCUS.store(UNSURE, Ordering::Relaxed);
+        return;
+    };
+    let now = verdict(seen.place, browser);
+    let field = seen.typeable;
+    if now.is_some() {
+        uia::keep(seen, fg as isize);
+    }
     if FIELD.swap(field, Ordering::Relaxed) != field {
         debug!(
             "focus {} a box for typing",
             if field { "moved into" } else { "left" }
         );
     }
-    if was != now {
+    FOCUS.store(
+        now.map_or(UNSURE, |now| said(fg as isize, now)),
+        Ordering::Relaxed,
+    );
+    if now.is_some_and(|now| WAS.replace(now) != now) {
         debug!(
             "focus {} a password field",
-            if now { "moved into" } else { "left" }
+            if now == Some(true) {
+                "moved into"
+            } else {
+                "left"
+            }
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_not_known_is_never_called_plain() {
+        use uia::Place::*;
+        for browser in [false, true] {
+            assert_eq!(verdict(Password, browser), Some(true));
+            assert_eq!(verdict(Plain, browser), Some(false));
+            assert_eq!(verdict(Unclear, browser), None);
+        }
+        // A list of saved passwords is a browser's; a game that says nothing
+        // is not a password field.
+        assert_eq!((verdict(List, true), verdict(Nothing, true)), (None, None));
+        assert_eq!(verdict(List, false), Some(false));
+        assert_eq!(verdict(Nothing, false), Some(false));
+    }
+
+    #[test]
+    fn an_answer_is_for_one_window_only() {
+        let all = [said(2, false), said(2, true), said(4, false), said(4, true)];
+        for (i, a) in all.iter().enumerate() {
+            assert!(![ASKING, UNSURE, NOBODY].contains(a));
+            assert!(all[i + 1..].iter().all(|b| b != a));
+        }
+        // The widest handle stays clear of the marks above it.
+        assert!(said(-1, true) < NOBODY);
     }
 }

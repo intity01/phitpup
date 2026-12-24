@@ -1,9 +1,10 @@
 use phitpup_core::config::{self, Config, Language};
 use windows_sys::Win32::Graphics::Gdi::{CreateCompatibleDC, DeleteDC, DeleteObject, SelectObject};
 
-use super::pages::build;
+use super::pages::{build, detector};
 use super::render::{canvas, draw};
 use super::theme::{Fonts, H, LEFT, R, RIGHT, W};
+use super::trial::Trial;
 use super::{Hit, PAGES, Page, Which, Win, group_digits};
 use crate::update;
 
@@ -31,24 +32,30 @@ pub(super) fn test_win(page: Page, dpi: u32, dark: bool, scroll: f32) -> Win {
         hits: Vec::new(),
         input: None,
         draft: if words { "wtf".into() } else { String::new() },
-        focus: words,
+        focus: words || page == Page::Start,
         caret_on: true,
         capture: (page == Page::Shortcuts).then_some(Which::Accept),
         note: None,
-        kb: (page == Page::General).then_some(Hit::Startup),
-        // PHITPUP_PREVIEW_ADVANCED=1 opens the fold on the Words page.
-        advanced: std::env::var("PHITPUP_PREVIEW_ADVANCED").is_ok(),
+        kb: (page == Page::App).then_some(Hit::Startup),
+        trial: {
+            let mut trial = Trial::default();
+            trial.example(detector(), &Config::default());
+            trial
+        },
+        eat: false,
+        // PHITPUP_PREVIEW_ASKING=1 asks before forgetting on Words.
+        asking: std::env::var("PHITPUP_PREVIEW_ASKING").is_ok(),
     }
 }
 
-/// Each language on the General page can be clicked on its own, and
-/// choosing one draws the window in it, with the choice circled.
+/// Each language on the App page can be clicked on its own, and choosing one
+/// draws the window in it, with the choice in a box.
 #[test]
 fn language_choices() {
     // SAFETY: a memory DC made here and freed at the end.
     let dc = unsafe { CreateCompatibleDC(std::ptr::null_mut()) };
     let mut c = Config::default();
-    let mut win = test_win(Page::General, 96, false, 0.0);
+    let mut win = test_win(Page::App, 96, false, 0.0);
     let choices: Vec<(R, Language)> = build(&win, &c, dc)
         .hits
         .into_iter()
@@ -65,8 +72,7 @@ fn language_choices() {
         }
     }
 
-    for (language, title) in [(Language::Thai, "ทั่วไป"), (Language::English, "General")]
-    {
+    for (language, title) in [(Language::Thai, "ตัวแอป"), (Language::English, "App")] {
         // What a click does, short of saving the settings file.
         c.language = language;
         crate::i18n::set(language);
@@ -82,14 +88,64 @@ fn language_choices() {
             })
             .collect();
         assert!(texts.iter().any(|t| t == title), "{language:?}: {texts:?}");
-        let pens = b
-            .shapes
-            .iter()
-            .filter(|s| matches!(s, super::render::Shape::Pen { .. }))
-            .count();
-        assert!(pens >= 2, "the page and the choice are circled");
+        let boxed = |r: R| {
+            b.shapes.iter().any(|s| {
+                matches!(s, super::render::Shape::Stroke { r: at, width, .. }
+                    if *at == r && *width == 2.0)
+            })
+        };
+        for (r, h) in &b.hits {
+            if let Hit::Language(l) = h {
+                assert_eq!(boxed(*r), *l == language, "{l:?} with {language:?}");
+            }
+        }
     }
     crate::i18n::set(Language::Auto);
+    // SAFETY: the DC made above.
+    unsafe { DeleteDC(dc) };
+}
+
+/// Nobody reads every word in the settings file, so the Words page must
+/// show them all: each one that is stored can be clicked away there.
+#[test]
+fn every_stored_word_is_on_the_words_page() {
+    // SAFETY: a memory DC made here and freed at the end.
+    let dc = unsafe { CreateCompatibleDC(std::ptr::null_mut()) };
+    let one = |w: &str| vec![w.to_string()];
+    let c = Config {
+        ignore_words: one("aaa"),
+        own_words: one("bbb"),
+        learned_words: one("ccc"),
+        auto_words: one("ddd"),
+        dismissed_words: one("eee"),
+        accepted_words: one("fff"),
+        passed_words: one("ggg"),
+        ..Config::default()
+    };
+    let win = test_win(Page::Words, 96, false, 0.0);
+    let b = build(&win, &c, dc);
+    let texts: Vec<String> = b
+        .texts
+        .iter()
+        .map(|t| String::from_utf16_lossy(&t.s))
+        .collect();
+    for word in ["aaa", "bbb", "ccc", "ddd", "eee", "fff", "ggg"] {
+        assert!(
+            texts.iter().any(|t| t == word),
+            "{word} is kept but not shown"
+        );
+    }
+    let removable = b.hits.iter().filter(|(_, h)| {
+        matches!(
+            h,
+            Hit::RemoveWord(_)
+                | Hit::RemoveOwn(_)
+                | Hit::RemoveLearned(_)
+                | Hit::RemoveAuto(_)
+                | Hit::RemoveCount(_)
+        )
+    });
+    assert_eq!(removable.count(), 7);
     // SAFETY: the DC made above.
     unsafe { DeleteDC(dc) };
 }
@@ -100,12 +156,12 @@ fn sidebar_focus_ring_draws_with_two_px_stroke() {
     let dc = unsafe { CreateCompatibleDC(std::ptr::null_mut()) };
     let c = Config::default();
     let mut win = test_win(Page::Start, 96, false, 0.0);
-    win.kb = Some(Hit::Nav(Page::General));
+    win.kb = Some(Hit::Nav(Page::Fixing));
     let b = build(&win, &c, dc);
     let nav_rect = b
         .hits
         .iter()
-        .find(|&&(_, h)| h == Hit::Nav(Page::General))
+        .find(|&&(_, h)| h == Hit::Nav(Page::Fixing))
         .unwrap()
         .0;
     let has_ring = b.shapes.iter().any(|s| {
@@ -141,7 +197,10 @@ fn window_preview() {
         auto_words: vec!["l;ylfu".into()],
         learn_own: true,
         own_words: vec!["jira".into(), "โจ้".into()],
-        // PHITPUP_PREVIEW_AUTO=1 shows the General page in auto mode.
+        dismissed_words: ["covid", "covid", "pantip"].map(String::from).to_vec(),
+        accepted_words: vec!["g-hk".into()],
+        passed_words: vec!["lazada".into()],
+        // PHITPUP_PREVIEW_AUTO=1 shows the Fixing page in auto mode.
         mode: if std::env::var("PHITPUP_PREVIEW_AUTO").is_ok() {
             config::Mode::Auto
         } else {
@@ -150,7 +209,7 @@ fn window_preview() {
         ..Config::default()
     };
     // PHITPUP_PREVIEW_UPDATE=available|downloading|failed shows that
-    // state on the About page.
+    // state on the App page.
     match std::env::var("PHITPUP_PREVIEW_UPDATE").as_deref() {
         Ok("available") => update::set(update::State::Available("0.4.0".into(), 2_507_332)),
         Ok("downloading") => update::set(update::State::Downloading(1_100_000, 2_507_332)),
@@ -166,7 +225,7 @@ fn window_preview() {
         .unwrap_or(0.0);
     for dark in [false, true] {
         for dpi in [96, 144] {
-            for (page, name) in PAGES {
+            for (page, name) in PAGES.into_iter().chain([(Page::Start, "Start")]) {
                 let mut win = test_win(page, dpi, dark, scroll);
                 let s = dpi as f32 / 96.0;
                 let (w, h) = ((W * s).round() as i32, (H * s).round() as i32);
@@ -182,6 +241,26 @@ fn window_preview() {
                     DeleteDC(mem);
                 }
             }
+        }
+    }
+}
+
+/// Every page is really drawn as on the first run, with nothing typed, no
+/// words and no programs: Windows crashes when told to draw an empty text.
+#[test]
+fn every_page_draws_with_nothing_in_it() {
+    let c = Config::default();
+    for page in PAGES.into_iter().map(|p| p.0).chain([Page::Start]) {
+        let mut win = test_win(page, 96, false, 0.0);
+        win.trial = Trial::default();
+        win.draft.clear();
+        // SAFETY: a memory DC and DIB made and freed here.
+        unsafe {
+            let (mem, bmp, old, px) = canvas(std::ptr::null_mut(), W as i32, H as i32);
+            draw(&mut win, &c, mem, px, W as i32, H as i32);
+            SelectObject(mem, old);
+            DeleteObject(bmp);
+            DeleteDC(mem);
         }
     }
 }

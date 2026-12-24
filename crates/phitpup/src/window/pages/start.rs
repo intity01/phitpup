@@ -1,14 +1,15 @@
-use phitpup_core::config::Config;
+use phitpup_core::config::{Config, Mode};
 
-use super::super::Hit;
 use super::super::render::{Builder, LINE};
-use super::super::theme::{F, LEFT, R, RIGHT, WIDTH};
+use super::super::theme::{F, LEFT, R, RIGHT, ROW, WIDTH};
+use super::super::{Hit, Win};
+use crate::bubble::badge;
 use crate::i18n::t;
 
-/// How PhitPup is used, in three steps, and a place to try it.
-pub(super) fn start(b: &mut Builder, c: &Config, y: f32) -> f32 {
+/// How PhitPup is used: a line to try it on, and its three moments.
+pub(super) fn start(b: &mut Builder, c: &Config, win: &Win, y: f32) -> f32 {
     let p = b.pal;
-    let mut y = b.title(y, t("Getting started"));
+    let mut y = b.title(y, t("How to use"));
     y += b.para(
         LEFT + 8.0,
         y,
@@ -17,8 +18,72 @@ pub(super) fn start(b: &mut Builder, c: &Config, y: f32) -> f32 {
         F::Body,
         p.text,
     );
-    y += 22.0;
 
+    let y = b.section(y, t("Try it here"));
+    b.text(
+        R::new(LEFT + 8.0, y, WIDTH - 16.0, 18.0),
+        t("Type l;ylfu, which is สวัสดี in the wrong language."),
+        F::Caption,
+        p.sub,
+        LINE,
+    );
+    let y = y + 26.0;
+    let line = R::new(LEFT + 8.0, y, WIDTH - 136.0, 36.0);
+    b.field(line, &win.trial.text(), "", win.focus, win.caret_on);
+    b.button(
+        R::new(RIGHT - 8.0 - 104.0, y + 2.0, 104.0, 32.0),
+        t("Type it for me"),
+        None,
+        true,
+        Hit::TryIt,
+    );
+    let y = y + 44.0;
+    match win.trial.offer() {
+        Some(_) if c.mode == Mode::Manual => {
+            note(b, y, &t("Press {key}").replace("{key}", &c.hotkey.label()));
+        }
+        Some(s) => {
+            // The bubble as it looks under the word.
+            let accept = c.accept_key.caps();
+            let esc = ["Esc".to_string()];
+            let (take, leave) = (t("takes it"), t("leaves it"));
+            let tag = b.width(F::Key, badge(s)) + 14.0;
+            let fix = b.width(F::PenBig, &s.edit.insert);
+            let words = b.width(F::Caption, take) + b.width(F::Caption, leave);
+            let keys = b.caps_width(&accept) + b.caps_width(&esc);
+            let w = tag + fix + words + keys + 76.0;
+            let r = R::new(LEFT + 8.0, y, w.min(WIDTH - 16.0), 44.0);
+            b.fill(r, 7.0, p.key);
+            b.stroke(r, 7.0, p.key_border);
+            let cy = y + 22.0;
+            let mut x = r.x + 12.0;
+            let pill = R::new(x, cy - 10.0, tag, 20.0);
+            b.fill(pill, 10.0, p.accent);
+            b.text(
+                R::new(x + 7.0, pill.y, tag - 6.0, 20.0),
+                badge(s),
+                F::Key,
+                p.key,
+                LINE,
+            );
+            x += tag + 10.0;
+            let fixed = R::new(x, y, fix + 4.0, 44.0);
+            b.text(fixed, &s.edit.insert, F::PenBig, p.accent, LINE);
+            x += fix + 14.0;
+            for (caps, word) in [(&accept[..], take), (&esc[..], leave)] {
+                let cw = b.caps_width(caps);
+                b.keycaps(x + cw, cy, caps, false);
+                let tw = b.width(F::Caption, word);
+                let r = R::new(x + cw + 6.0, y, tw + 2.0, 44.0);
+                b.text(r, word, F::Caption, p.sub, LINE);
+                x += cw + tw + 20.0;
+            }
+        }
+        None => note(b, y, win.trial.said()),
+    }
+    let y = y + 44.0;
+
+    let mut y = b.section(y, t("Three moments to fix"));
     let steps = [
         (
             t("While you type"),
@@ -36,68 +101,16 @@ pub(super) fn start(b: &mut Builder, c: &Config, y: f32) -> f32 {
             c.hotkey.caps(),
         ),
     ];
-    for (i, (title, caption, caps)) in steps.into_iter().enumerate() {
-        // The step's number, in pen.
-        b.text(
-            R::new(LEFT + 8.0, y, 28.0, 30.0),
-            &(i + 1).to_string(),
-            F::PenBig,
-            p.accent,
-            LINE,
-        );
-        let x = LEFT + 44.0;
-        let keys = b.keycaps(RIGHT - 16.0, y + 15.0, &caps, false);
-        let w = keys - 16.0 - x;
-        b.text(R::new(x, y + 4.0, w, 22.0), title, F::Strong, p.text, LINE);
-        let mut h = 30.0 + b.para(x, y + 30.0, w, &caption, F::Caption, p.sub);
-        if i == 0 {
-            // What it looks like: the slip crossed out, the fix beside it.
-            let typed = "l;ylfu";
-            let tw = b.width(F::Word, typed);
-            let ty = y + h + 8.0;
-            b.text(R::new(x, ty, tw + 4.0, 26.0), typed, F::Word, p.sub, LINE);
-            b.pen(
-                vec![(x - 3.0, ty + 15.0), (x + tw + 4.0, ty + 12.0)],
-                1.8,
-                p.accent,
-            );
-            b.text(
-                R::new(x + tw + 16.0, ty, 160.0, 26.0),
-                "สวัสดี",
-                F::Pen,
-                p.accent,
-                LINE,
-            );
-            h += 36.0;
-        }
-        y += h + 12.0;
-        b.fill(R::new(LEFT, y - 1.0, WIDTH, 1.0), 0.0, p.border);
-        y += 12.0;
+    for (title, caption, caps) in steps {
+        let (cy, _) = b.row(y, title, &caption, None);
+        b.keycaps(RIGHT - 8.0, cy, &caps, false);
+        y += ROW;
     }
+    y
+}
 
-    // Windows 11 starts with Win+Space and Alt+Shift, and hides the key
-    // most Thai typists know; it is a Windows setting, changed only here.
-    let (cy, hovered) = b.row(
-        y,
-        68.0,
-        68.0,
-        t("Switch language with ~"),
-        t("The key above Tab switches Thai and English."),
-        Some(Hit::GraveSwitch),
-    );
-    b.toggle(cy, crate::switch_key::grave(), hovered);
-    y += 72.0;
-
-    y += 6.0;
-    let label = t("Try it in Notepad");
-    let r = R::new(LEFT + 8.0, y, b.width(F::Strong, label) + 44.0, 36.0);
-    b.button(r, label, None, true, Hit::TryIt);
-    b.text(
-        R::new(r.x + r.w + 16.0, y, RIGHT - r.x - r.w - 16.0, 36.0),
-        t("Type l;ylfu there and see."),
-        F::Caption,
-        p.sub,
-        LINE,
-    );
-    y + 36.0
+fn note(b: &mut Builder, y: f32, s: &str) {
+    let c = b.pal.sub;
+    let r = R::new(LEFT + 8.0, y, WIDTH - 16.0, 28.0);
+    b.text(r, s, F::Caption, c, LINE);
 }

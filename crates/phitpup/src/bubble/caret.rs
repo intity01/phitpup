@@ -8,10 +8,25 @@ use super::*;
 /// really for typing (a web page itself has a caret but is read-only).
 /// Worker thread.
 pub(super) fn typing_caret() -> Option<(POINT, i32)> {
+    if crate::layout::focus_is_password() {
+        return None;
+    }
     if let Some(found) = win32_caret() {
         return Some(found);
     }
-    let focus = AUTOMATION.with(|a| a.as_ref().and_then(uia::Automation::focus));
+    let ask = || AUTOMATION.with(|a| a.as_ref().and_then(uia::Automation::focus));
+    let mut focus = ask();
+    // A browser opens a list under the box while someone types and says the
+    // focus is in the list. The box is found by the word in it, which gets
+    // there a moment after the key: until then only the list is seen.
+    for _ in 0..8 {
+        if !focus.as_ref().is_some_and(uia::Focus::in_a_list) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        current()?; // the word is no longer offered
+        focus = ask();
+    }
     let Some(focus) = focus else {
         debug!("bubble: not shown; nothing has the keyboard focus");
         return None;
