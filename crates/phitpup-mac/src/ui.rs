@@ -157,6 +157,7 @@ fn see_macos_corrects() {
     let now = NSSpellChecker::isAutomaticSpellingCorrectionEnabled()
         || NSSpellChecker::isAutomaticCapitalizationEnabled();
     if keys::MACOS_CORRECTS.swap(now, Ordering::Relaxed) != now {
+        eprintln!("[phitpup] macOS corrects words by itself: {now}");
         refresh();
     }
 }

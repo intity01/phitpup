@@ -538,19 +538,17 @@ mod tests {
 
     #[test]
     fn undone_once_is_only_this_time() {
-        let mut t = Typist::new(Mode::Suggest);
+        let mut t = Typist::new(Mode::Auto);
+        t.s.config.switch_midword = false;
         for undone in 1..=3 {
             t.types(HELLO);
-            assert_eq!(t.offers(), Some("สวัสดี"), "before undo {undone}");
-            fixed(t.key(sys::DELETE, sys::SHIFT, ""));
-            assert_eq!(fixed(t.key(sys::DELETE, sys::SHIFT, "")).1, HELLO);
-            // Not offered again for this one.
-            assert_eq!(t.offers(), None);
-            t.key(sys::RETURN, 0, "\r");
+            let space = t.key(sys::SPACE, 0, " ");
+            assert_eq!(fixed(space).1, "สวัสดี ", "before undo {undone}");
+            assert_eq!(fixed(t.key(sys::DELETE, sys::SHIFT, "")).1, "l;ylfu ");
             assert_eq!(t.s.config.ignore_words.len(), usize::from(undone == 3));
         }
         t.types(HELLO);
-        assert_eq!(t.offers(), None);
+        assert_eq!(t.key(sys::SPACE, 0, " "), Do::Pass);
     }
 
     #[test]
@@ -562,6 +560,8 @@ mod tests {
             assert_eq!(t.offers(), Some("สวัสดี"), "before undo {undone}");
             fixed(t.key(sys::TAB, 0, "\t"));
             assert_eq!(fixed(t.key(sys::DELETE, sys::SHIFT, "")).1, HELLO);
+            // Not offered again for this one.
+            assert_eq!(t.offers(), None);
             assert!(t.s.config.accepted_words.is_empty());
             t.key(sys::RETURN, 0, "\r");
             assert_eq!(t.s.config.ignore_words.len(), usize::from(undone == 3));
@@ -569,15 +569,14 @@ mod tests {
     }
 
     #[test]
-    fn undone_is_not_fixed_again_by_space() {
+    fn undone_inside_a_word_is_not_fixed_again_at_its_end() {
         let mut t = Typist::new(Mode::Auto);
-        t.types(HELLO);
-        fixed(t.key(sys::DELETE, sys::SHIFT, ""));
-        fixed(t.key(sys::DELETE, sys::SHIFT, ""));
+        t.types("l;y");
+        fixed(t.key(0, 0, "l"));
+        assert_eq!(fixed(t.key(sys::DELETE, sys::SHIFT, "")).1, "l;yl");
+        t.types("fu");
         assert_eq!(t.key(sys::SPACE, 0, " "), Do::Pass);
-        // The next one is.
-        t.types(HELLO);
-        assert_eq!(fixed(t.key(sys::SPACE, 0, " ")).1, "สวัสดี ");
+        assert!(t.s.config.ignore_words.is_empty());
     }
 
     fn fixed(done: Do) -> (usize, String) {

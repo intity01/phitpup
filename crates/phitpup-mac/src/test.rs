@@ -457,9 +457,11 @@ pub fn corrected(shots: Option<&str>) -> Result<(), String> {
         ),
     ]);
     if shots.is_some() {
-        let _running = Running::start("", Some("fix"))?;
-        pause(1500);
-        shot("page-corrected");
+        for page in ["start", "fix"] {
+            let _running = Running::start("", Some(page))?;
+            pause(1500);
+            shot(&format!("corrected-{page}"));
+        }
     }
     close();
     if failed == 0 {
