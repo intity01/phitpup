@@ -122,8 +122,8 @@ extern "C" fn on_event(
 
     // Nothing typed here yet, so the key is for what is selected, if anything.
     if selection
-        && let Some((direction, insert)) =
-            ax::selected_text().and_then(|t| app.detector.selection_fix(&t, spelling))
+        && let Some(text) = ax::selected_text()
+        && let Some((direction, insert)) = app.detector.selection_fix(&text, spelling)
     {
         let edit = Edit {
             delete: 0,
@@ -131,7 +131,8 @@ extern "C" fn on_event(
             switch_to: match direction {
                 Some(Direction::ToThai) => Lang::Thai,
                 Some(Direction::ToEnglish) => Lang::English,
-                None => sys::lang().unwrap_or(Lang::Thai),
+                // Only respelled: Thai, and it stays so.
+                None => Lang::Thai,
             },
         };
         done = Do::Fix(edit, false);
