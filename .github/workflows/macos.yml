@@ -35,7 +35,8 @@ jobs:
           for k in SpellingCorrection Capitalization TextCompletion; do defaults write -g NSAutomatic${k}Enabled -bool false; done
           dist/PhitPup.app/Contents/MacOS/phitpup-mac thai
           dist/PhitPup.app/Contents/MacOS/phitpup-mac test dist/shots
-          dist/PhitPup.app/Contents/MacOS/phitpup-mac test  # again: it must not be luck
+          # Again: it must not be luck.
+          for i in 2 3; do dist/PhitPup.app/Contents/MacOS/phitpup-mac test; done
       - name: Where it stopped, if it did
         if: failure()
         timeout-minutes: 4

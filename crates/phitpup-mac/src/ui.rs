@@ -170,13 +170,14 @@ pub fn save() {
 /// Another app came to the front.
 pub fn front_changed() {
     let front = NSWorkspace::sharedWorkspace().frontmostApplication();
+    let process = front.as_ref().map_or(0, |a| a.processIdentifier());
     let text = |s: Option<Retained<NSString>>| s.map(|s| s.to_string()).unwrap_or_default();
     let front = front.map_or_else(Front::default, |a| Front {
         id: text(a.bundleIdentifier()),
         name: text(a.localizedName()),
     });
     with(|ui| *ui.front.borrow_mut() = front);
-    app().state().forget();
+    app().state().came_to_front(process);
     offer_changed();
     gate();
 }

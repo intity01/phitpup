@@ -41,6 +41,8 @@ pub struct State {
     taps: DoubleTap,
     /// The settings changed and are to be written to the file.
     save: bool,
+    /// The process the last key went to; 0 if macOS did not say.
+    target: i32,
 }
 
 pub struct App {
@@ -106,6 +108,7 @@ extern "C" fn on_event(
         match kind {
             sys::KEY_DOWN => {
                 let key = Key::of(event);
+                s.goes_to(sys::target(event));
                 done = s.key_down(&app.detector, &key, ON_SCREEN.load(Ordering::Relaxed));
                 selection = done == Do::Pass && key.is_fix() && s.may_fix() && s.fixer.is_empty();
             }
@@ -149,10 +152,11 @@ extern "C" fn on_event(
         Do::Fix(edit, on_its_own) => {
             // Counts only, never the text.
             eprintln!(
-                "[phitpup] fixed: erase {}, type {}, go on in {:?}",
+                "[phitpup] fixed: erase {}, type {}, go on in {:?}, process {}",
                 edit.delete(),
                 edit.insert.chars().count(),
-                edit.switch_to
+                edit.switch_to,
+                sys::target(event)
             );
             sys::replace(proxy, edit.delete(), &edit.insert);
             ui::fixed(edit.switch_to, on_its_own);
@@ -180,6 +184,26 @@ impl State {
         self.offer = None;
         self.dismissed = false;
         self.escaped = None;
+    }
+
+    /// The next key goes to `process`.
+    fn goes_to(&mut self, process: i32) {
+        if process != self.target {
+            self.forget();
+            self.target = process;
+        }
+    }
+
+    /// macOS says that `process` came to the front. On a busy Mac that comes
+    /// after the first letters typed there, which are then kept.
+    pub fn came_to_front(&mut self, process: i32) {
+        if process == 0 || process != self.target {
+            if !self.fixer.is_empty() {
+                // Said without the text, to see that it is not mid-word.
+                eprintln!("[phitpup] forgot a word: {process} in front");
+            }
+            self.forget();
+        }
     }
 
     /// Looks again at the word before the caret.
@@ -405,6 +429,22 @@ mod tests {
         fn offers(&self) -> Option<&str> {
             self.s.offer.as_ref().map(|s| &*s.edit.insert)
         }
+    }
+
+    #[test]
+    fn late_news_of_the_app_does_not_cut_the_word() {
+        let mut t = Typist::new(Mode::Manual);
+        t.s.goes_to(7);
+        t.types("l;");
+        t.s.came_to_front(7);
+        t.types("ylfu");
+        assert_eq!(t.s.fixer.text(), HELLO);
+        // Another app: that word is not there.
+        t.s.goes_to(8);
+        assert!(t.s.fixer.is_empty());
+        t.types("l;");
+        t.s.came_to_front(9);
+        assert!(t.s.fixer.is_empty());
     }
 
     fn fixed(done: Do) -> (usize, String) {

@@ -32,6 +32,7 @@ pub const SHIFT_KEY: u16 = 56;
 pub const RIGHT_SHIFT: u16 = 60;
 
 const FIELD_KEYCODE: u32 = 9;
+const FIELD_TARGET: u32 = 40;
 /// The most UTF-16 units one key event carries.
 const CHUNK: usize = 20;
 
@@ -242,6 +243,13 @@ impl Key {
             }
         }
     }
+}
+
+/// The process a key is on its way to; 0 if macOS does not say.
+/// `event` must be the one the callback was given.
+pub fn target(event: Event) -> i32 {
+    // SAFETY: a live event from the callback.
+    unsafe { CGEventGetIntegerValueField(event, FIELD_TARGET) as i32 }
 }
 
 /// Makes a key event, hands it to `send`, and releases it. `text` is what it
