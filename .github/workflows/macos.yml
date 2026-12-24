@@ -33,6 +33,20 @@ jobs:
         run: |
           dist/PhitPup.app/Contents/MacOS/phitpup-mac thai
           dist/PhitPup.app/Contents/MacOS/phitpup-mac test dist/shots
+      - name: Where it crashed, if it did
+        if: failure()
+        run: |
+          sleep 5
+          for f in ~/Library/Logs/DiagnosticReports/phitpup-mac*.ips; do
+            [ -e "$f" ] || continue
+            tail -n +2 "$f" | python3 -c '
+          import json, sys
+          r = json.load(sys.stdin)
+          print(r.get("exception"), r.get("termination"), r.get("asi"))
+          images = r["usedImages"]
+          for f in r["threads"][r.get("faultingThread", 0)]["frames"][:18]:
+              print("  ", images[f["imageIndex"]].get("name"), f.get("symbol"), f.get("imageOffset"))'
+          done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
