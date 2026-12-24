@@ -67,7 +67,7 @@ textarea:focus{outline:2px solid var(--ink);outline-offset:-1px}
 const T={
 fix:['การแก้คำ','Fixing'],keys:['ปุ่มลัด','Shortcuts'],apps:['แอป','Apps'],words:['คำที่จำ','Words'],app:['ผิดปุ๊บ','PhitPup'],
 pages:['หน้าตั้งค่า','Settings pages'],
-none:['ไม่ส่งสิ่งที่คุณพิมพ์','What you type is never sent'],kept:['จำบางคำไว้ในเครื่องนี้','Some words are kept on this Mac'],
+none:['สิ่งที่พิมพ์ไว้จะไม่ส่งออกนอกเครื่อง','What you type never leaves this Mac'],kept:['จำบางคำไว้ในเครื่องนี้','Some words are kept on this Mac'],
 on:['ผิดปุ๊บเปิดอยู่','PhitPup is on'],off:['ผิดปุ๊บปิดอยู่','PhitPup is off'],
 when:['แก้ตอนไหน','When to fix'],ask:['เสนอให้ก่อน','Offer it first'],askd:['กด ⇥ ใช้ · esc ปล่อยไว้','⇥ takes it · esc leaves it'],
 auto:['แก้ให้เลย','Fix it for me'],autod:['ตอนเว้นวรรคหรือขึ้นบรรทัด','On a space or a new line'],hand:['เฉพาะตอนฉันกด','Only when I ask'],handd:['ไม่เสนออะไรขึ้นมา','Nothing is offered'],
@@ -126,6 +126,14 @@ if(c==='report'){copied=true;draw()}
 if(c==='forget-all')sure=false;
 if(c)say(...[c,a,v].filter(x=>x!==undefined))});
 document.addEventListener('change',e=>{const d=e.target.dataset;if(d.say)say(d.say,d.a,e.target.value)});
+// Where the word being typed in the box is, for the bubble.
+const caret=()=>{const b=document.getElementById('box');if(!b||document.activeElement!==b)return say('caret');
+const before=b.value.slice(0,b.selectionStart),from=before.search(/\S*$/),r=b.getBoundingClientRect(),c=getComputedStyle(b);
+const copy=document.createElement('div'),word=document.createElement('span');
+copy.style.cssText=`position:fixed;visibility:hidden;white-space:pre-wrap;overflow-wrap:break-word;box-sizing:border-box;left:${r.left}px;top:${r.top-b.scrollTop}px;width:${r.width}px;font:${c.font};padding:${c.padding};border:${c.border}`;
+word.textContent=before.slice(from)||'\u200b';copy.append(before.slice(0,from),word);document.body.append(copy);
+const w=word.getBoundingClientRect();copy.remove();say('caret',before.slice(-40),w.left,w.top,w.width,w.height)};
+document.addEventListener('input',caret);document.addEventListener('selectionchange',caret);
 document.addEventListener('contextmenu',e=>{if(e.target.id!=='box')e.preventDefault()});
 say('ready');
 }

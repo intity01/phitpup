@@ -164,6 +164,14 @@ pub struct Place {
     pub field: Option<Rect>,
 }
 
+/// What `text`, which ends at the caret, says about `word`.
+pub fn before(text: &str, word: &str) -> Before {
+    match text.strip_suffix(word) {
+        None => Before::Other,
+        Some(rest) => Before::Word(rest.chars().next_back()),
+    }
+}
+
 /// Where `word`, which was just typed, is; with none, the last character.
 pub fn place(word: &str) -> Option<Place> {
     let el = focused()?;
@@ -187,11 +195,7 @@ pub fn place(word: &str) -> Option<Place> {
         },
     ))
     .and_then(|t| t.text());
-    let before = match text.as_deref().map(|t| t.strip_suffix(word)) {
-        None => Before::Unknown,
-        Some(None) => Before::Other,
-        Some(Some(rest)) => Before::Word(rest.chars().next_back()),
-    };
+    let before = text.map_or(Before::Unknown, |t| before(&t, word));
     let len = len.max(1).min(caret.at);
     let range = Range {
         at: caret.at - len,

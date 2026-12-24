@@ -31,6 +31,8 @@ jobs:
       - name: Type into TextEdit
         timeout-minutes: 6
         run: |
+          # macOS's own corrections would change the words the test types.
+          for k in SpellingCorrection Capitalization TextCompletion; do defaults write -g NSAutomatic${k}Enabled -bool false; done
           dist/PhitPup.app/Contents/MacOS/phitpup-mac thai
           dist/PhitPup.app/Contents/MacOS/phitpup-mac test dist/shots
       - name: Where it stopped, if it did

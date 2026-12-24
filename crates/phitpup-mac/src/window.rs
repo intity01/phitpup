@@ -8,16 +8,18 @@ use objc2::runtime::{AnyClass, AnyObject, ProtocolObject};
 use objc2::{MainThreadMarker, MainThreadOnly, msg_send};
 use objc2_app_kit::{
     NSApplication, NSBackingStoreType, NSColor, NSModalResponseOK, NSOpenPanel, NSPasteboard,
-    NSPasteboardTypeString, NSWindow, NSWindowStyleMask, NSWindowTitleVisibility, NSWorkspace,
+    NSPasteboardTypeString, NSScreen, NSWindow, NSWindowStyleMask, NSWindowTitleVisibility,
+    NSWorkspace,
 };
 use objc2_foundation::{
     NSBundle, NSFileManager, NSPoint, NSProcessInfo, NSRect, NSSize, NSString, NSURL, ns_string,
 };
 use objc2_web_kit::{WKWebView, WKWebViewConfiguration};
 
+use crate::ax::{Place, Rect};
 use crate::host::Host;
 use crate::keys::{Gate, app};
-use crate::{apps, settings, sys, ui};
+use crate::{apps, ax, settings, sys, ui};
 
 const SITE: &str = "https://github.com/intity01/phitpup";
 const ACCESSIBILITY: &str =
@@ -30,6 +32,9 @@ pub struct Window {
     ready: Cell<bool>,
     /// The page to go to when it next can.
     go: RefCell<Option<String>>,
+    /// The text before the caret in the box to try it in, and where its last
+    /// word is on the page.
+    caret: RefCell<Option<(String, Rect)>>,
 }
 
 impl Window {
@@ -74,6 +79,7 @@ impl Window {
             page,
             ready: Cell::new(false),
             go: RefCell::new(None),
+            caret: RefCell::new(None),
         }
     }
 
@@ -99,6 +105,28 @@ impl Window {
         )]
         NSApplication::sharedApplication(self.window.mtm()).activateIgnoringOtherApps(true);
         self.refresh();
+    }
+
+    /// As [`crate::ax::place`], for the box in the window: Accessibility does
+    /// not tell an app about its own page. `None`: another window is in use.
+    pub fn place(&self, word: &str) -> Option<Option<Place>> {
+        if !self.window.isKeyWindow() {
+            return None;
+        }
+        let top = NSScreen::screens(self.window.mtm())
+            .firstObject()
+            .map_or(0.0, |s| s.frame().size.height);
+        // The page fills the window, its title bar included.
+        let frame = self.window.frame();
+        Some(self.caret.borrow().as_ref().map(|(text, at)| Place {
+            before: ax::before(text, word),
+            word: Some(Rect {
+                x: frame.origin.x + at.x,
+                y: top - frame.origin.y - frame.size.height + at.y,
+                ..*at
+            }),
+            field: None,
+        }))
     }
 
     /// Tells the page how things are now.
@@ -181,6 +209,23 @@ pub fn asked(text: &str) {
             // SAFETY: a constant of AppKit.
             let kind = unsafe { NSPasteboardTypeString };
             board.setString_forType(&NSString::from_str(&text), kind);
+            return;
+        }
+        ["caret", ref at @ ..] => {
+            let caret = match at {
+                [text, x, y, w, h] => (|| {
+                    let n = |s: &str| s.parse().ok();
+                    let at = Rect {
+                        x: n(x)?,
+                        y: n(y)?,
+                        w: n(w)?,
+                        h: n(h)?,
+                    };
+                    Some((text.to_string(), at))
+                })(),
+                _ => None,
+            };
+            ui::with(|ui| *ui.window.caret.borrow_mut() = caret);
             return;
         }
         ["close"] => {

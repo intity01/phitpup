@@ -219,7 +219,19 @@ fn own_window() -> Result<(), String> {
     hello_and_bubble();
     shot("page-try");
     sys::press(sys::TAB, NONE);
-    holds("สวัสดี")
+    pause(600);
+    english()?;
+    // Copied, as Accessibility does not show the text of this box.
+    for key in [0, 8] {
+        sys::press(key, sys::COMMAND); // A, C
+        pause(300);
+    }
+    let got =
+        (Command::new("pbpaste").env("LC_CTYPE", "UTF-8").output()).map_err(|e| e.to_string())?;
+    match String::from_utf8_lossy(&got.stdout) {
+        got if got == "สวัสดี" => Ok(()),
+        got => Err(format!("got {got:?}")),
+    }
 }
 
 /// Where the pictures go, if they are asked for.

@@ -43,6 +43,13 @@ pub struct Ui {
     allowed: Cell<bool>,
 }
 
+impl Ui {
+    /// Where `word`, which was just typed, is.
+    fn place(&self, word: &str) -> Option<ax::Place> {
+        (self.window.place(word)).unwrap_or_else(|| ax::place(word))
+    }
+}
+
 thread_local! {
     static UI: OnceCell<Ui> = const { OnceCell::new() };
 }
@@ -225,8 +232,7 @@ fn look() {
             };
             (offer, s.fixer.epoch(), s.fixer.text(), s.config.clone())
         };
-        let place = ax::place(&offer.word);
-        let Some(place) = place else {
+        let Some(place) = ui.place(&offer.word) else {
             // Nothing to type in, or a password field.
             ON_SCREEN.store(false, Ordering::Relaxed);
             return ui.bubble.hide();
@@ -308,7 +314,8 @@ const NOTE: Duration = Duration::from_millis(1600);
 
 /// "Fixed", for a moment, by the caret.
 fn note() {
-    let Some(at) = ax::place("").and_then(|p| p.word.or(p.field)) else {
+    let place = with(|ui| ui.place("")).flatten();
+    let Some(at) = place.and_then(|p| p.word.or(p.field)) else {
         return;
     };
     if app().state().offer.is_some() {

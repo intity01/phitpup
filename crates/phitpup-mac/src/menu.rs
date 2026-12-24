@@ -4,9 +4,9 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{AnyThread, MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSApplication, NSColor, NSControlStateValueOff, NSControlStateValueOn, NSFont,
-    NSImage, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem, NSSwitch, NSTextField,
-    NSVariableStatusItemLength, NSView,
+    NSAccessibility, NSApplication, NSButton, NSButtonType, NSCellImagePosition, NSColor,
+    NSControlStateValueOff, NSControlStateValueOn, NSFont, NSImage, NSMenu, NSMenuItem,
+    NSStatusBar, NSStatusItem, NSTextField, NSVariableStatusItemLength, NSView,
 };
 use objc2_foundation::{NSData, NSPoint, NSRect, NSSize, NSString, ns_string};
 use phitpup_core::config::Mode;
@@ -16,6 +16,9 @@ use crate::keys::{Gate, app};
 use crate::ui::{self, t};
 use crate::{apps, sys};
 
+/// A switch, on and off, in one colour with the knob cut out.
+const SWITCH_ON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="36" height="20"><path fill-rule="evenodd" d="M10 0h16a10 10 0 0 1 0 20H10a10 10 0 0 1 0-20zM26 2a8 8 0 1 0 0 16a8 8 0 1 0 0-16z"/></svg>"#;
+const SWITCH_OFF: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="36" height="20"><path fill-opacity=".4" fill-rule="evenodd" d="M10 0h16a10 10 0 0 1 0 20H10a10 10 0 0 1 0-20zM10 2a8 8 0 1 0 0 16a8 8 0 1 0 0-16z"/></svg>"#;
 /// The mark alone, black on clear: macOS colours it to suit the menu bar.
 const ICON: &[u8] = include_bytes!("../page/menu-icon.png");
 
@@ -159,14 +162,15 @@ impl Menu {
         label.setFont(Some(&NSFont::boldSystemFontOfSize(13.0)));
         label.setTextColor(Some(&NSColor::labelColor()));
         label.setFrame(rect(14.0, 8.0, WIDTH - 80.0, 18.0));
-        let switch = NSSwitch::new(mtm);
-        let size = switch.fittingSize();
-        switch.setFrame(rect(
-            WIDTH - size.width - 14.0,
-            (34.0 - size.height) / 2.0,
-            size.width,
-            size.height,
-        ));
+        // Not macOS's own switch: in a menu that one is grey when on.
+        let switch = NSButton::new(mtm);
+        switch.setButtonType(NSButtonType::Toggle);
+        switch.setBordered(false);
+        switch.setImagePosition(NSCellImagePosition::ImageOnly);
+        switch.setImage(picture(SWITCH_OFF).as_deref());
+        switch.setAlternateImage(picture(SWITCH_ON).as_deref());
+        switch.setContentTintColor(Some(&NSColor::labelColor()));
+        switch.setFrame(rect(WIDTH - 36.0 - 14.0, 7.0, 36.0, 20.0));
         switch.setState(if on {
             NSControlStateValueOn
         } else {
@@ -220,9 +224,9 @@ impl Menu {
         if !front.id.is_empty() {
             let off = apps::is_off(&config, &front.id);
             let title = if off {
-                format!("{}{}", t("เปิดในแอป", "Turn on in "), front.name)
+                format!("{}{}", t("เปิดในแอป ", "Turn on in "), front.name)
             } else {
-                format!("{}{}", t("ปิดในแอป", "Turn off in "), front.name)
+                format!("{}{}", t("ปิดในแอป ", "Turn off in "), front.name)
             };
             self.add(&title, THIS_APP, false);
         }
@@ -233,6 +237,13 @@ impl Menu {
         self.menu
             .addItem(&self.make(t("ออก", "Quit"), Some(sel!(terminate:)), "q"));
     }
+}
+
+/// A drawing macOS colours to suit the menu.
+fn picture(svg: &str) -> Option<Retained<NSImage>> {
+    let image = NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(svg.as_bytes()))?;
+    image.setTemplate(true);
+    Some(image)
 }
 
 fn t2(on: bool) -> &'static str {
