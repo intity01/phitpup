@@ -243,6 +243,24 @@ fn shot(name: &str) {
     }
 }
 
+/// Types with PhitPup not running, until TextEdit keeps up: on a Mac just
+/// started, the first time takes it seconds. Says how long.
+fn warm_up() -> Result<(), String> {
+    let start = std::time::Instant::now();
+    fresh()?;
+    hello();
+    let kept_up = (0..10).any(|_| holds("l;ylfu").is_ok());
+    println!(
+        "TextEdit alone: {:.1} s to show six keys",
+        start.elapsed().as_secs_f32()
+    );
+    if kept_up {
+        Ok(())
+    } else {
+        Err("TextEdit does not take keys, even without PhitPup".into())
+    }
+}
+
 type Case = fn() -> Result<(), String>;
 
 const MANUAL: &str = "mode = \"manual\"";
@@ -288,6 +306,7 @@ pub fn run(shots: Option<&str>) -> Result<(), String> {
         ("Tab takes an underlined word", LINE, None, underlined),
         ("It works in its own window", "", Some("try"), own_window),
     ];
+    warm_up()?;
     let mut failed = 0;
     for (name, settings, page, case) in cases {
         let result = Running::start(settings, page).and_then(|_running| case());
