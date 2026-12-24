@@ -3,7 +3,9 @@
 
 use std::ffi::{c_char, c_long, c_ulong, c_void};
 use std::ptr::{null, null_mut};
+use std::sync::Mutex;
 
+use phitpup_core::layouts::{Layout, SCANCODES, typeable};
 use phitpup_core::model::Lang;
 
 pub type Ref = *const c_void;
@@ -84,6 +86,7 @@ unsafe extern "C" {
         key_calls: *const c_void,
         value_calls: *const c_void,
     ) -> Ref;
+    fn CFDataGetBytePtr(data: Ref) -> *const u8;
     fn CFArrayGetCount(array: Ref) -> c_long;
     fn CFArrayGetValueAtIndex(array: Ref, i: c_long) -> Ref;
     fn CFStringGetCString(s: Ref, buffer: *mut c_char, size: c_long, encoding: u32) -> u8;
@@ -92,6 +95,20 @@ unsafe extern "C" {
 #[link(name = "Carbon", kind = "framework")]
 unsafe extern "C" {
     static kTISPropertyInputSourceID: Ref;
+    static kTISPropertyUnicodeKeyLayoutData: Ref;
+    fn LMGetKbdType() -> u8;
+    fn UCKeyTranslate(
+        layout: *const u8,
+        key: u16,
+        action: u16,
+        modifiers: u32,
+        keyboard: u32,
+        options: u32,
+        dead: *mut u32,
+        max: c_ulong,
+        len: *mut c_ulong,
+        text: *mut u16,
+    ) -> i32;
     fn IsSecureEventInputEnabled() -> u8;
     fn TISCreateInputSourceList(properties: Ref, all_installed: u8) -> Ref;
     fn TISGetInputSourceProperty(source: Ref, key: Ref) -> Ref;
@@ -344,9 +361,8 @@ fn fits(id: &str, lang: Lang) -> bool {
         return false;
     };
     match lang {
-        // Kedmanee. The other one, "Thai-Pattachote", has its letters
-        // elsewhere, and the words are not worked out for it.
-        Lang::Thai => name == "Thai",
+        // Kedmanee, and "Thai-Pattachote".
+        Lang::Thai => name.starts_with("Thai"),
         Lang::English => matches!(name, "US" | "ABC" | "British" | "USExtended"),
     }
 }
@@ -359,9 +375,127 @@ pub fn lang() -> Option<Lang> {
         .find(|l| fits(&id, *l))
 }
 
-/// Does `act` to the first keyboard for `lang`, among those turned on or
-/// among all that macOS has.
-fn with_keyboard(lang: Lang, all: bool, act: unsafe extern "C" fn(Ref) -> i32) -> bool {
+/// The English and the Thai keyboard typed on, by id. Of two for the same
+/// language that is the one last used.
+static TYPED_ON: Mutex<[String; 2]> = Mutex::new([String::new(), String::new()]);
+
+fn typed_on(lang: Lang) -> String {
+    TYPED_ON.lock().unwrap()[usize::from(lang == Lang::Thai)].clone()
+}
+
+/// The two keyboards, English first, if they are not the ones they were.
+/// Only on the main thread.
+pub fn new_keyboards() -> Option<(Layout, Layout)> {
+    let now = keyboard();
+    let mut changed = false;
+    let mut layouts = [Lang::English, Lang::Thai].map(|lang| {
+        let mut read = None;
+        let was = typed_on(lang);
+        let found = with_keyboard(
+            |id| {
+                if fits(&now, lang) {
+                    id == now
+                } else if was.is_empty() {
+                    fits(id, lang)
+                } else {
+                    id == was
+                }
+            },
+            false,
+            |source, id| {
+                changed |= id != was;
+                TYPED_ON.lock().unwrap()[usize::from(lang == Lang::Thai)] = id.into();
+                read = layout(source, id);
+                true
+            },
+        );
+        if !found {
+            // Turned off, so another one next time.
+            TYPED_ON.lock().unwrap()[usize::from(lang == Lang::Thai)].clear();
+        }
+        read
+    });
+    if !changed {
+        return None;
+    }
+    let thai = layouts[1].take().unwrap_or_else(Layout::kedmanee);
+    let english = layouts[0].take().unwrap_or_else(Layout::us_qwerty);
+    Some((english, thai))
+}
+
+/// The Mac's numbers for the keys of [`SCANCODES`], in that order.
+#[rustfmt::skip]
+pub const CODES: [u16; 47] = [
+    50, 18, 19, 20, 21, 23, 22, 26, 28, 25, 29, 27, 24,
+    12, 13, 14, 15, 17, 16, 32, 34, 31, 35, 33, 30, 42,
+    0, 1, 2, 3, 5, 4, 38, 40, 37, 41, 39,
+    6, 7, 8, 9, 11, 45, 46, 43, 47, 44,
+];
+
+/// What each key of a keyboard types, as macOS has it.
+fn layout(source: Ref, id: &str) -> Option<Layout> {
+    // SAFETY: a live input source, which owns the data asked for; the
+    // buffer is as long as said.
+    unsafe {
+        let data = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData);
+        if data.is_null() {
+            return None;
+        }
+        let table = CFDataGetBytePtr(data);
+        let types = |code: u16, modifiers: u32| {
+            let (mut dead, mut len, mut text) = (0, 0, [0u16; 4]);
+            let error = UCKeyTranslate(
+                table,
+                code,
+                0, // pressed
+                modifiers,
+                u32::from(LMGetKbdType()),
+                1, // an accent key types its accent
+                &mut dead,
+                4,
+                &mut len,
+                text.as_mut_ptr(),
+            );
+            let one = error == 0 && len == 1;
+            one.then(|| char::from_u32(text[0].into()))
+                .flatten()
+                .and_then(typeable)
+        };
+        let keys = (SCANCODES.iter().zip(CODES))
+            .map(|(&sc, code)| phitpup_core::layouts::Key {
+                sc,
+                base: types(code, 0),
+                shift: types(code, 2),
+            })
+            .collect();
+        Some(Layout::new(
+            id.trim_start_matches("com.apple.keylayout."),
+            keys,
+        ))
+    }
+}
+
+/// What the keys of a keyboard type, for the test.
+pub fn layout_of(wanted: &str) -> Option<Layout> {
+    let mut read = None;
+    with_keyboard(
+        |id| id.eq_ignore_ascii_case(wanted),
+        false,
+        |s, id| {
+            read = layout(s, id);
+            true
+        },
+    );
+    read
+}
+
+/// Does `act` to the first keyboard whose id `is` right, among those turned
+/// on or among all that macOS has.
+fn with_keyboard(
+    is: impl Fn(&str) -> bool,
+    all: bool,
+    mut act: impl FnMut(Ref, &str) -> bool,
+) -> bool {
     // SAFETY: the list is ours until released, and its entries with it.
     unsafe {
         let list = TISCreateInputSourceList(null(), u8::from(all));
@@ -370,8 +504,9 @@ fn with_keyboard(lang: Lang, all: bool, act: unsafe extern "C" fn(Ref) -> i32) -
         }
         let found = (0..CFArrayGetCount(list))
             .map(|i| CFArrayGetValueAtIndex(list, i))
-            .find(|s| fits(&id_of(*s), lang));
-        let done = found.is_some_and(|s| act(s) == 0);
+            .map(|s| (s, id_of(s)))
+            .find(|(_, id)| is(id));
+        let done = found.is_some_and(|(s, id)| act(s, &id));
         CFRelease(list);
         done
     }
@@ -386,14 +521,31 @@ pub fn switch_to(lang: Lang) -> bool {
 /// As [`switch_to`], whatever the keyboard in use seems to be: a program
 /// with no run loop, such as the test, is not told when it changes.
 pub fn select(lang: Lang) -> bool {
-    with_keyboard(lang, false, TISSelectInputSource)
+    let last = typed_on(lang);
+    (!last.is_empty() && select_id(&last))
+        || with_keyboard(|id| fits(id, lang), false, select_source)
 }
 
-/// Turns the Thai keyboard on, for a Mac that is only for testing.
+fn select_source(source: Ref, _id: &str) -> bool {
+    // SAFETY: a live input source.
+    unsafe { TISSelectInputSource(source) == 0 }
+}
+
+pub fn select_id(id: &str) -> bool {
+    with_keyboard(|i| i.eq_ignore_ascii_case(id), false, select_source)
+}
+
+pub const KEDMANEE: &str = "com.apple.keylayout.Thai";
+pub const PATTACHOTE: &str = "com.apple.keylayout.Thai-Pattachote";
+
+/// Turns both Thai keyboards on, for a Mac that is only for testing.
 pub fn enable_thai() -> Result<(), String> {
-    if with_keyboard(Lang::Thai, true, TISEnableInputSource) {
-        Ok(())
-    } else {
-        Err("this Mac has no Thai keyboard to turn on".into())
+    for wanted in [KEDMANEE, PATTACHOTE] {
+        // SAFETY: a live input source.
+        let on = |s, _: &str| unsafe { TISEnableInputSource(s) == 0 };
+        if !with_keyboard(|id| id.eq_ignore_ascii_case(wanted), true, on) {
+            return Err(format!("this Mac has no {wanted} to turn on"));
+        }
     }
+    Ok(())
 }

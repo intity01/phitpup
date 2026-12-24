@@ -3,7 +3,7 @@
 //! PhitPup's own windows: the Mac holds every key back until this is done.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use phitpup_core::config::{Config, Mode};
 use phitpup_core::fix::{Edit, Kind, Suggestion};
@@ -38,6 +38,9 @@ pub struct State {
     dismissed: bool,
     /// The word it was hidden for, kept as typed when Space ends it.
     escaped: Option<String>,
+    /// The word last taken with Tab, and how many times it had been left
+    /// alone before: undone, the taking does not count.
+    taken: Option<(String, usize)>,
     taps: DoubleTap,
     /// The settings changed and are to be written to the file.
     save: bool,
@@ -46,7 +49,8 @@ pub struct State {
 }
 
 pub struct App {
-    pub detector: Detector,
+    /// For the two keyboards in use; another one when they change.
+    detector: Mutex<Arc<Detector>>,
     state: Mutex<State>,
 }
 
@@ -55,11 +59,41 @@ static APP: OnceLock<App> = OnceLock::new();
 /// Set while the bubble can be seen: only then are Tab and Esc PhitPup's.
 pub static ON_SCREEN: AtomicBool = AtomicBool::new(false);
 
+/// Whether macOS corrects words by itself, as last seen.
+pub static MACOS_CORRECTS: AtomicBool = AtomicBool::new(false);
+
+/// How much to erase for `typed`, a word and the space after it, when macOS
+/// may have put another word there. `text` is what is before the caret.
+fn held(typed: &str, text: &str) -> usize {
+    let all = typed.chars().count();
+    let word = typed.trim_end();
+    let end = &typed[word.len()..];
+    if text.ends_with(typed) || word.contains(char::is_whitespace) {
+        return all;
+    }
+    // Not there yet if it does not end the same.
+    let Some(rest) = text.strip_suffix(end) else {
+        return all;
+    };
+    let there = rest
+        .chars()
+        .rev()
+        .take_while(|c| !c.is_whitespace())
+        .count();
+    if there == 0 {
+        all
+    } else {
+        there + end.chars().count()
+    }
+}
+
 pub fn app() -> &'static App {
     APP.get_or_init(|| App {
-        // The Mac's Thai keyboard is taken to be Kedmanee as on Windows.
-        // To do: read the two keyboards that are turned on (UCKeyTranslate).
-        detector: Detector::new(&Layout::us_qwerty(), &Layout::kedmanee()),
+        // Until the Mac says which keyboards it has.
+        detector: Mutex::new(Arc::new(Detector::new(
+            &Layout::us_qwerty(),
+            &Layout::kedmanee(),
+        ))),
         state: Mutex::new(State::default()),
     })
 }
@@ -68,6 +102,17 @@ impl App {
     /// Hold it only for a moment, and never while asking another program.
     pub fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap()
+    }
+
+    pub fn detector(&self) -> Arc<Detector> {
+        self.detector.lock().unwrap().clone()
+    }
+
+    /// The person types on these two from now on.
+    pub fn keyboards(&self, english: &Layout, thai: &Layout) {
+        let detector = Arc::new(Detector::new(english, thai));
+        *self.detector.lock().unwrap() = detector;
+        self.state().forget();
     }
 }
 
@@ -98,6 +143,7 @@ extern "C" fn on_event(
         return event;
     }
     let app = app();
+    let detector = app.detector();
     let mut s = app.state();
     let before = s.offer.clone();
     let mut done = Do::Pass;
@@ -109,10 +155,10 @@ extern "C" fn on_event(
             sys::KEY_DOWN => {
                 let key = Key::of(event);
                 s.goes_to(sys::target(event));
-                done = s.key_down(&app.detector, &key, ON_SCREEN.load(Ordering::Relaxed));
+                done = s.key_down(&detector, &key, ON_SCREEN.load(Ordering::Relaxed));
                 selection = done == Do::Pass && key.is_fix() && s.may_fix() && s.fixer.is_empty();
             }
-            sys::FLAGS_CHANGED => done = s.flags(&app.detector, &Key::of(event), sys::now_ms()),
+            sys::FLAGS_CHANGED => done = s.flags(&detector, &Key::of(event), sys::now_ms()),
             // A click: the caret may be anywhere now.
             _ => s.forget(),
         }
@@ -126,7 +172,7 @@ extern "C" fn on_event(
     // Nothing typed here yet, so the key is for what is selected, if anything.
     if selection
         && let Some(text) = ax::selected_text()
-        && let Some((direction, insert)) = app.detector.selection_fix(&text, spelling)
+        && let Some((direction, insert)) = detector.selection_fix(&text, spelling)
     {
         let edit = Edit {
             erase: String::new(),
@@ -158,7 +204,14 @@ extern "C" fn on_event(
                 edit.switch_to,
                 sys::target(event)
             );
-            sys::replace(proxy, edit.delete(), &edit.insert);
+            let mut delete = edit.delete();
+            if MACOS_CORRECTS.load(Ordering::Relaxed)
+                && edit.erase.ends_with(char::is_whitespace)
+                && let Some(text) = ax::text_before(edit.erase.len() + 40)
+            {
+                delete = held(&edit.erase, &text);
+            }
+            sys::replace(proxy, delete, &edit.insert);
             ui::fixed(edit.switch_to, on_its_own);
             if kind == sys::FLAGS_CHANGED {
                 return event;
@@ -225,16 +278,37 @@ impl State {
     /// Takes over what the fixer learned from the last key.
     fn learn(&mut self) {
         let (learned, rejected) = (self.fixer.take_learned(), self.fixer.take_rejected());
+        // Not fixed again right away. After a space the word is done with,
+        // and the next one is a new one.
+        if let Some(word) = &rejected
+            && !self.fixer.text().ends_with(char::is_whitespace)
+        {
+            self.dismissed = true;
+            self.escaped = Some(word.clone());
+        }
+        let taken = (self.taken).take_if(|t| rejected.as_ref() == Some(&t.0));
         if let Some(word) = &rejected
             && self.config.unauto(word)
         {
             self.save = true;
             return;
         }
+        if let Some((word, left)) = taken {
+            let taken = &mut self.config.accepted_words;
+            if let Some(at) = taken.iter().rposition(|w| *w == word) {
+                taken.remove(at);
+                self.save = true;
+            }
+            if self.config.learn {
+                for _ in 0..left {
+                    self.config.dismiss(&word);
+                }
+            }
+        }
         if !self.config.learn {
             return;
         }
-        self.save |= rejected.is_some_and(|w| self.config.reject(&w));
+        self.save |= rejected.is_some_and(|w| self.config.dismiss(&w));
         self.save |= learned.is_some_and(|w| self.config.learn_word(&w));
     }
 
@@ -278,6 +352,10 @@ impl State {
                 self.offer = None;
                 if let Some(edit) = self.fixer.accept(&offer) {
                     let layout = offer.kind == Kind::Layout;
+                    let word = offer.word.to_lowercase();
+                    let left = self.config.dismissed_words.iter();
+                    let left = left.filter(|w| **w == word).count();
+                    self.taken = Some((word, left));
                     self.save |= self.config.accepted(&offer.word, layout);
                     return Do::Fix(edit, false);
                 }
@@ -445,6 +523,61 @@ mod tests {
         t.types("l;");
         t.s.came_to_front(9);
         assert!(t.s.fixer.is_empty());
+    }
+
+    #[test]
+    fn erases_the_word_macos_put_there() {
+        assert_eq!(held("muj ", "so muj "), 4);
+        assert_eq!(held("muj ", "so much "), 5);
+        assert_eq!(held("l;ylfu ", "L;ylfu "), 7);
+        // The app has not got the space yet, or says nothing useful.
+        assert_eq!(held("muj ", "so muj"), 4);
+        assert_eq!(held("muj ", " "), 4);
+        assert_eq!(held("a muj ", "a much "), 6);
+    }
+
+    #[test]
+    fn undone_once_is_only_this_time() {
+        let mut t = Typist::new(Mode::Suggest);
+        for undone in 1..=3 {
+            t.types(HELLO);
+            assert_eq!(t.offers(), Some("สวัสดี"), "before undo {undone}");
+            fixed(t.key(sys::DELETE, sys::SHIFT, ""));
+            assert_eq!(fixed(t.key(sys::DELETE, sys::SHIFT, "")).1, HELLO);
+            // Not offered again for this one.
+            assert_eq!(t.offers(), None);
+            t.key(sys::RETURN, 0, "\r");
+            assert_eq!(t.s.config.ignore_words.len(), usize::from(undone == 3));
+        }
+        t.types(HELLO);
+        assert_eq!(t.offers(), None);
+    }
+
+    #[test]
+    fn taken_with_tab_and_undone_counts_too() {
+        let mut t = Typist::new(Mode::Suggest);
+        t.s.config.learn_auto = true;
+        for undone in 1..=3 {
+            t.types(HELLO);
+            assert_eq!(t.offers(), Some("สวัสดี"), "before undo {undone}");
+            fixed(t.key(sys::TAB, 0, "\t"));
+            assert_eq!(fixed(t.key(sys::DELETE, sys::SHIFT, "")).1, HELLO);
+            assert!(t.s.config.accepted_words.is_empty());
+            t.key(sys::RETURN, 0, "\r");
+            assert_eq!(t.s.config.ignore_words.len(), usize::from(undone == 3));
+        }
+    }
+
+    #[test]
+    fn undone_is_not_fixed_again_by_space() {
+        let mut t = Typist::new(Mode::Auto);
+        t.types(HELLO);
+        fixed(t.key(sys::DELETE, sys::SHIFT, ""));
+        fixed(t.key(sys::DELETE, sys::SHIFT, ""));
+        assert_eq!(t.key(sys::SPACE, 0, " "), Do::Pass);
+        // The next one is.
+        t.types(HELLO);
+        assert_eq!(fixed(t.key(sys::SPACE, 0, " ")).1, "สวัสดี ");
     }
 
     fn fixed(done: Do) -> (usize, String) {

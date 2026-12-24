@@ -38,6 +38,7 @@ fn main() -> std::process::ExitCode {
     let done = match args.first().map(String::as_str) {
         Some("test") => test::run(args.get(1).map(String::as_str)),
         Some("thai") => sys::enable_thai(),
+        Some("test-corrected") => test::corrected(args.get(1).map(String::as_str)),
         Some("--page") => ui::run(args.get(1).cloned()),
         // Finder may add an argument of its own.
         _ => ui::run(None),

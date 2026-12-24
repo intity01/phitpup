@@ -21,6 +21,7 @@ use crate::host::Host;
 use crate::keys::{Gate, app};
 use crate::{apps, ax, settings, sys, ui};
 
+const KEYBOARD: &str = "x-apple.systempreferences:com.apple.Keyboard-Settings.extension";
 const SITE: &str = "https://github.com/intity01/phitpup";
 const ACCESSIBILITY: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
@@ -139,6 +140,7 @@ impl Window {
             allowed: sys::allowed(),
             on: !app().state().paused,
             login: login().is_some_and(|l| l.on()),
+            corrects: ui::macos_corrects(),
             page: self.go.take(),
             name: Some(name),
         };
@@ -200,6 +202,7 @@ pub fn asked(text: &str) {
         }
         ["add"] => add_app(),
         ["web"] => open_url(SITE),
+        ["keyboard"] => open_url(KEYBOARD),
         ["report"] => {
             let os = NSProcessInfo::processInfo().operatingSystemVersionString();
             let config = app().state().config.clone();

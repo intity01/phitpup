@@ -76,6 +76,8 @@ pub struct Around {
     pub allowed: bool,
     pub on: bool,
     pub login: bool,
+    /// macOS corrects words too.
+    pub corrects: bool,
     pub page: Option<String>,
     /// The name of an app, by its identifier.
     pub name: Option<fn(&str) -> String>,
@@ -93,7 +95,7 @@ pub fn state(c: &Config, a: &Around) -> String {
     };
     let listed = (c.off_apps.iter().map(|i| app(i, "off")))
         .chain(c.quiet_apps.iter().map(|i| app(i, "quiet")));
-    let detector = &keys::app().detector;
+    let detector = keys::app().detector();
     let fix = |w: &String| {
         let thai = w.chars().any(phitpup_core::thai::is_thai);
         let to = if thai {
@@ -105,7 +107,11 @@ pub fn state(c: &Config, a: &Around) -> String {
     };
     let mut counts: Vec<String> = Vec::new();
     for (words, of, what) in [
-        (&c.dismissed_words, DISMISSALS, "esc"),
+        (
+            &c.dismissed_words,
+            DISMISSALS,
+            if a.thai { "ไม่ใช้" } else { "left" },
+        ),
         (&c.accepted_words, AUTO_AFTER, "⇥"),
         (&c.passed_words, OWN_AFTER, "…"),
     ] {
@@ -121,7 +127,7 @@ pub fn state(c: &Config, a: &Around) -> String {
     let page = (a.page.as_ref()).map_or(String::new(), |p| format!("page:{},", quoted(p)));
     format!(
         "{{{page}lang:\"{}\",language:\"{}\",ok:{},power:{},mode:\"{}\",order:{},caps:{},slip:{},\
-         under:{},above:{},twice:{},games:{},learn:{},login:{},version:\"{}\",\
+         under:{},above:{},corrects:{},twice:{},games:{},learn:{},login:{},version:\"{}\",\
          apps:{},ignore:{},fixes:{},counts:{}}}",
         if a.thai { "th" } else { "en" },
         c.language.as_str(),
@@ -133,6 +139,7 @@ pub fn state(c: &Config, a: &Around) -> String {
         c.slips,
         c.underline,
         c.bubble_above,
+        a.corrects,
         c.double_shift,
         c.off_in_fullscreen,
         c.learn,
@@ -260,7 +267,7 @@ mod tests {
         for part in [
             r#"ignore:["gdp"]"#,
             r#"fixes:[["l;ylfu","สวัสดี"]]"#,
-            r#"counts:[["covid","esc 2/3"]]"#,
+            r#"counts:[["covid","left 2/3"]]"#,
         ] {
             assert!(js.contains(part), "{part} in {js}");
         }

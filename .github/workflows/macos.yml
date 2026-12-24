@@ -29,7 +29,7 @@ jobs:
           for t in aarch64 x86_64; do cargo build --release -p phitpup-mac --target $t-apple-darwin; done
           crates/phitpup-mac/bundle.sh dist
       - name: Type into TextEdit
-        timeout-minutes: 8
+        timeout-minutes: 13
         run: |
           # macOS's own corrections would change the words the test types.
           for k in SpellingCorrection Capitalization TextCompletion; do defaults write -g NSAutomatic${k}Enabled -bool false; done
@@ -37,6 +37,9 @@ jobs:
           dist/PhitPup.app/Contents/MacOS/phitpup-mac test dist/shots
           # Again: it must not be luck.
           for i in 2 3; do dist/PhitPup.app/Contents/MacOS/phitpup-mac test; done
+          # As most people have it.
+          for k in SpellingCorrection Capitalization; do defaults write -g NSAutomatic${k}Enabled -bool true; done
+          for i in 1 2 3; do dist/PhitPup.app/Contents/MacOS/phitpup-mac test-corrected dist/shots; done
       - name: Where it stopped, if it did
         if: failure()
         timeout-minutes: 4

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSWorkspace};
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSSpellChecker, NSWorkspace};
 use objc2_foundation::{NSBundle, NSLocale, NSString, ns_string};
 use phitpup_core::config::Language;
 use phitpup_core::fix::Suggestion;
@@ -133,7 +133,32 @@ fn permission() {
     if now != was {
         refresh();
     }
+    keyboards();
+    see_macos_corrects();
     sys::on_main(1000, permission);
+}
+
+/// Follows the keyboards the person types on.
+fn keyboards() {
+    if let Some((english, thai)) = sys::new_keyboards() {
+        eprintln!("[phitpup] keyboards: {}, {}", english.name(), thai.name());
+        app().keyboards(&english, &thai);
+        offer_changed();
+    }
+}
+
+/// Whether macOS corrects words by itself. Its bubble is under the word, so
+/// PhitPup's then goes over it.
+pub fn macos_corrects() -> bool {
+    keys::MACOS_CORRECTS.load(Ordering::Relaxed)
+}
+
+fn see_macos_corrects() {
+    let now = NSSpellChecker::isAutomaticSpellingCorrectionEnabled()
+        || NSSpellChecker::isAutomaticCapitalizationEnabled();
+    if keys::MACOS_CORRECTS.swap(now, Ordering::Relaxed) != now {
+        refresh();
+    }
 }
 
 /// Whether the texts are in Thai.
@@ -250,7 +275,7 @@ fn look() {
         {
             let mut s = app().state();
             if s.fixer.epoch() == epoch && s.fixer.text_before(before) {
-                s.refresh(&app().detector);
+                s.refresh(&app().detector());
             }
         }
         if app().state().offer.as_ref() != Some(&offer) {
@@ -270,8 +295,11 @@ fn look() {
             return ui.bubble.hide();
         };
         ui.note.set(None);
-        ui.bubble
-            .show(offered(&offer, line), at, config.bubble_above);
+        ui.bubble.show(
+            offered(&offer, line),
+            at,
+            config.bubble_above || macos_corrects(),
+        );
         ON_SCREEN.store(true, Ordering::Relaxed);
     });
 }
@@ -334,7 +362,7 @@ fn note() {
             h: at.h.min(80.0),
             ..at
         };
-        let above = app().state().config.bubble_above;
+        let above = app().state().config.bubble_above || macos_corrects();
         ui.bubble.show(shown, at, above);
         ui.note.set(Some(Instant::now() + NOTE));
         sys::on_main(NOTE.as_millis() as u32 + 20, || {

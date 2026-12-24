@@ -5,6 +5,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread::sleep;
 use std::time::Duration;
 
+use phitpup_core::layouts::{Layout, SCANCODES};
 use phitpup_core::model::Lang;
 
 use crate::{ax, sys};
@@ -39,6 +40,11 @@ impl Running {
     /// With settings of its own, and on `page` of its window if asked.
     fn start(settings: &str, page: Option<&str>) -> Result<Running, String> {
         let me = std::env::current_exe().map_err(|e| e.to_string())?;
+        // Of the two Thai keyboards, the one used last is the one typed on.
+        if !sys::select_id(sys::KEDMANEE) {
+            return Err("Kedmanee was not selected".into());
+        }
+        pause(300);
         let file = std::env::temp_dir().join("phitpup-test.toml");
         let settings = format!("language = \"th\"\n{settings}\n");
         std::fs::write(&file, settings).map_err(|e| e.to_string())?;
@@ -117,6 +123,18 @@ fn hello() {
         sys::press(code, NONE);
         pause(40);
     }
+}
+
+/// Presses the keys that type `text` on `layout`.
+fn keys(layout: &Layout, text: &str) -> Result<(), String> {
+    for c in text.chars() {
+        let (sc, shift, _) = (layout.chars().find(|k| k.2 == c))
+            .ok_or_else(|| format!("no key for {c:?} on {}", layout.name()))?;
+        let at = (SCANCODES.iter().position(|s| *s == sc)).ok_or("an odd key")?;
+        sys::press(sys::CODES[at], if shift { sys::SHIFT } else { NONE });
+        pause(40);
+    }
+    Ok(())
 }
 
 /// The word, and time for the bubble to come.
@@ -212,6 +230,68 @@ fn underlined() -> Result<(), String> {
     holds("สวัสดี")
 }
 
+/// The word meant for the other Thai keyboard, which has its letters elsewhere.
+fn pattachote() -> Result<(), String> {
+    if !sys::select_id(sys::PATTACHOTE) {
+        return Err("Pattachote was not selected".into());
+    }
+    let layout = sys::layout_of(sys::PATTACHOTE).ok_or("no Pattachote keyboard")?;
+    // PhitPup looks once a second.
+    pause(2500);
+    fresh()?;
+    keys(&layout, "สวัสดี")?;
+    fix_key();
+    holds("สวัสดี")?;
+    // Goes on with Pattachote, not Kedmanee.
+    keys(&layout, "ครับ")?;
+    holds("สวัสดีครับ")
+}
+
+/// Undone once, a word is offered again the next time.
+fn undone_once() -> Result<(), String> {
+    fresh()?;
+    hello_and_bubble();
+    sys::press(sys::TAB, NONE);
+    holds("สวัสดี")?;
+    fix_key();
+    pause(500);
+    let first = ax::focused_text().unwrap_or_default();
+    if !first.eq_ignore_ascii_case("l;ylfu") {
+        return Err(format!("not put back: {first:?}"));
+    }
+    sys::press(sys::RETURN, NONE);
+    english()?;
+    hello_and_bubble();
+    sys::press(sys::TAB, NONE);
+    pause(800);
+    match ax::focused_text().unwrap_or_default() {
+        got if got.ends_with("\nสวัสดี") => Ok(()),
+        got => Err(format!("not offered again: {got:?}")),
+    }
+}
+
+/// macOS may have changed the word by then; all of it goes.
+fn after_macos() -> Result<(), String> {
+    fresh()?;
+    keys(&Layout::us_qwerty(), "muj")?;
+    sys::press(sys::SPACE, NONE);
+    pause(800);
+    println!("        macOS left {:?}", ax::focused_text());
+    fix_key();
+    holds("ที่ ")
+}
+
+fn over_the_line() -> Result<(), String> {
+    fresh()?;
+    sys::press(sys::RETURN, NONE);
+    sys::press(sys::RETURN, NONE);
+    hello_and_bubble();
+    println!("        macOS left {:?}", ax::focused_text());
+    shot("bubble-corrected");
+    sys::press(sys::TAB, NONE);
+    holds("\n\nสวัสดี")
+}
+
 /// The box to try it in, in PhitPup's own window.
 fn own_window() -> Result<(), String> {
     english()?;
@@ -274,7 +354,7 @@ pub fn run(shots: Option<&str>) -> Result<(), String> {
         std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
         let _ = SHOTS.set(folder.into());
     }
-    let cases: [(&str, &str, Option<&str>, Case); 10] = [
+    let cases: [(&str, &str, Option<&str>, Case); 12] = [
         (
             "Shift+Delete fixes, and again puts back",
             MANUAL,
@@ -304,21 +384,12 @@ pub fn run(shots: Option<&str>) -> Result<(), String> {
         ),
         ("No bubble inside a word", "", None, piece_of_a_word),
         ("Tab takes an underlined word", LINE, None, underlined),
+        ("Undone once, offered again", "", None, undone_once),
+        ("The Pattachote keyboard", MANUAL, None, pattachote),
         ("It works in its own window", "", Some("try"), own_window),
     ];
     warm_up()?;
-    let mut failed = 0;
-    for (name, settings, page, case) in cases {
-        let result = Running::start(settings, page).and_then(|_running| case());
-        match result {
-            Ok(()) => println!("  ok    {name}"),
-            Err(why) => {
-                failed += 1;
-                shot(&format!("fail-{failed}"));
-                println!("  FAIL  {name}: {why}");
-            }
-        }
-    }
+    let failed = go(&cases);
     close();
     if shots.is_some() {
         let words = "ignore_words = [\"gdp\", \"mvp\"]\nlearned_words = [\"muj\", \"l;ylfu\"]\n\
@@ -333,5 +404,67 @@ pub fn run(shots: Option<&str>) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("{failed} of {} failed", cases.len()))
+    }
+}
+
+/// Goes through `cases`; how many failed.
+fn go(cases: &[(&str, &str, Option<&str>, Case)]) -> usize {
+    let mut failed = 0;
+    for (name, settings, page, case) in cases.iter().copied() {
+        let result = Running::start(settings, page).and_then(|_running| case());
+        match result {
+            Ok(()) => println!("  ok    {name}"),
+            Err(why) => {
+                failed += 1;
+                shot(&format!("fail-{failed}"));
+                println!("  FAIL  {name}: {why}");
+            }
+        }
+    }
+    failed
+}
+
+/// On a Mac that corrects words by itself, as most do.
+pub fn corrected(shots: Option<&str>) -> Result<(), String> {
+    if let Some(folder) = shots {
+        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+        let _ = SHOTS.set(folder.into());
+    }
+    let failed = go(&[
+        (
+            "macOS corrects: Tab takes the word",
+            "",
+            None,
+            over_the_line,
+        ),
+        (
+            "macOS corrects: Space fixes on its own",
+            AUTO,
+            None,
+            on_space,
+        ),
+        (
+            "macOS corrects: Shift+Delete after a space",
+            MANUAL,
+            None,
+            after_macos,
+        ),
+        (
+            "macOS corrects: undone once, offered again",
+            "",
+            None,
+            undone_once,
+        ),
+    ]);
+    if shots.is_some() {
+        let _running = Running::start("", Some("fix"))?;
+        pause(1500);
+        shot("page-corrected");
+    }
+    close();
+    if failed == 0 {
+        Ok(())
+    } else {
+        Err(format!("{failed} failed"))
     }
 }

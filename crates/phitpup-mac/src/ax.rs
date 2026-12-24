@@ -172,6 +172,15 @@ pub fn before(text: &str, word: &str) -> Before {
     }
 }
 
+/// The last `len` units or so of the text before the caret.
+pub fn text_before(len: usize) -> Option<String> {
+    let el = focused()?;
+    let caret = (el.ask(c"AXSelectedTextRange", None))?.value::<Range>(RANGE)?;
+    let len = (len as c_long).min(caret.at);
+    let at = caret.at - len;
+    el.about(c"AXStringForRange", Range { at, len })?.text()
+}
+
 /// Where `word`, which was just typed, is; with none, the last character.
 pub fn place(word: &str) -> Option<Place> {
     let el = focused()?;
