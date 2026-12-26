@@ -1,7 +1,11 @@
-//! Types into TextEdit as a person would and checks what it then holds.
-//! Needs a Mac nobody is using: it takes the keyboard and closes TextEdit.
+//! Types into TextEdit, Safari and Chrome as a person would and checks what
+//! they then hold. Needs a Mac nobody is using: it takes the keyboard and
+//! closes those apps.
+
+mod browser;
 
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -9,6 +13,7 @@ use phitpup_core::layouts::{Layout, SCANCODES};
 use phitpup_core::model::Lang;
 
 use crate::{ax, sys};
+use browser::Browser;
 
 /// The keys of l;ylfu, which is สวัสดี on the Thai keyboard.
 const HELLO: [u16; 6] = [37, 41, 16, 37, 3, 32];
@@ -99,7 +104,30 @@ fn page_with(text: &str) -> Result<(), String> {
 }
 
 fn fresh() -> Result<(), String> {
-    page_with("")
+    if browser::chosen() {
+        browser::fresh()
+    } else {
+        page_with("")
+    }
+}
+
+/// What the box typed into holds.
+fn text() -> Option<String> {
+    if browser::chosen() {
+        browser::text()
+    } else {
+        ax::focused_text()
+    }
+}
+
+/// Slower, for a video a person can follow.
+fn slow() -> bool {
+    std::env::var_os("PHITPUP_TEST_SLOW").is_some()
+}
+
+/// Between two keys.
+fn gap() {
+    pause(if slow() { 160 } else { 40 });
 }
 
 /// Waits for the text: a rented Mac can take a second over a few keys. Then
@@ -109,7 +137,7 @@ fn holds(expected: &str) -> Result<(), String> {
     let (mut read, mut silent) = (0, 0);
     while read < 30 && silent < 40 {
         pause(100);
-        match ax::focused_text() {
+        match text() {
             Some(got) if got == expected => break,
             Some(_) => read += 1,
             None => silent += 1,
@@ -119,7 +147,7 @@ fn holds(expected: &str) -> Result<(), String> {
         println!("        no answer from the app {silent} times");
     }
     pause(300);
-    match ax::focused_text() {
+    match text() {
         Some(got) if got == expected => Ok(()),
         got => Err(format!("expected {expected:?}, got {got:?}")),
     }
@@ -130,7 +158,7 @@ const NONE: u64 = 0;
 fn hello() {
     for code in HELLO {
         sys::press(code, NONE);
-        pause(40);
+        gap();
     }
 }
 
@@ -141,7 +169,7 @@ fn keys(layout: &Layout, text: &str) -> Result<(), String> {
             .ok_or_else(|| format!("no key for {c:?} on {}", layout.name()))?;
         let at = (SCANCODES.iter().position(|s| *s == sc)).ok_or("an odd key")?;
         sys::press(sys::CODES[at], if shift { sys::SHIFT } else { NONE });
-        pause(40);
+        gap();
     }
     Ok(())
 }
@@ -149,7 +177,7 @@ fn keys(layout: &Layout, text: &str) -> Result<(), String> {
 /// The word, and time for the bubble to come.
 fn hello_and_bubble() {
     hello();
-    pause(700);
+    pause(if slow() { 1800 } else { 700 });
 }
 
 fn fix_key() {
@@ -264,7 +292,7 @@ fn undone_once() -> Result<(), String> {
     holds("สวัสดี")?;
     fix_key();
     pause(500);
-    let first = ax::focused_text().unwrap_or_default();
+    let first = text().unwrap_or_default();
     if !first.eq_ignore_ascii_case("l;ylfu") {
         return Err(format!("not put back: {first:?}"));
     }
@@ -273,7 +301,7 @@ fn undone_once() -> Result<(), String> {
     hello_and_bubble();
     sys::press(sys::TAB, NONE);
     pause(800);
-    match ax::focused_text().unwrap_or_default() {
+    match text().unwrap_or_default() {
         got if got.ends_with("\nสวัสดี") => Ok(()),
         got => Err(format!("not offered again: {got:?}")),
     }
@@ -285,7 +313,7 @@ fn after_macos() -> Result<(), String> {
     keys(&Layout::us_qwerty(), "muj")?;
     sys::press(sys::SPACE, NONE);
     pause(800);
-    println!("        macOS left {:?}", ax::focused_text());
+    println!("        macOS left {:?}", text());
     fix_key();
     holds("ที่ ")
 }
@@ -295,7 +323,7 @@ fn over_the_line() -> Result<(), String> {
     sys::press(sys::RETURN, NONE);
     sys::press(sys::RETURN, NONE);
     hello_and_bubble();
-    println!("        macOS left {:?}", ax::focused_text());
+    println!("        macOS left {:?}", text());
     shot("bubble-corrected");
     sys::press(sys::TAB, NONE);
     holds("\n\nสวัสดี")
@@ -328,6 +356,7 @@ static SHOTS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 fn shot(name: &str) {
     if let Some(folder) = SHOTS.get() {
+        let name = browser::place().map_or(name.into(), |b| format!("{b}-{name}"));
         let _ = command("screencapture", &["-x", &format!("{folder}/{name}.png")]);
     }
 }
@@ -416,16 +445,25 @@ pub fn run(shots: Option<&str>) -> Result<(), String> {
     }
 }
 
+static FAILS: AtomicUsize = AtomicUsize::new(0);
+
 /// Goes through `cases`; how many failed.
 fn go(cases: &[(&str, &str, Option<&str>, Case)]) -> usize {
     let mut failed = 0;
     for (name, settings, page, case) in cases.iter().copied() {
-        let result = Running::start(settings, page).and_then(|_running| case());
+        let result = Running::start(settings, page).and_then(|_running| {
+            let result = case();
+            if slow() {
+                pause(1500);
+            }
+            result
+        });
         match result {
             Ok(()) => println!("  ok    {name}"),
             Err(why) => {
                 failed += 1;
-                shot(&format!("fail-{failed}"));
+                let n = FAILS.fetch_add(1, Ordering::Relaxed) + 1;
+                shot(&format!("fail-{n}"));
                 println!("  FAIL  {name}: {why}");
             }
         }
@@ -477,5 +515,142 @@ pub fn corrected(shots: Option<&str>) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("{failed} failed"))
+    }
+}
+
+/// The bubble gone, Tab goes to the next box, as it does on every page.
+fn escape_then_next_box() -> Result<(), String> {
+    fresh()?;
+    hello_and_bubble();
+    sys::press(sys::ESCAPE, NONE);
+    pause(300);
+    if !browser::focus() {
+        return Err("Esc took the focus".into());
+    }
+    sys::press(sys::TAB, NONE);
+    holds("l;ylfu")?;
+    if browser::focus() {
+        return Err("Tab did not go to the next box".into());
+    }
+    Ok(())
+}
+
+/// A password is left alone: the key is a plain Delete there.
+fn password() -> Result<(), String> {
+    fresh()?;
+    hello_and_bubble();
+    shot("no-bubble");
+    fix_key();
+    holds("l;ylf")
+}
+
+/// The box for addresses and searches, which is the browser's own.
+fn address() -> Result<(), String> {
+    fresh()?;
+    sys::press(HELLO[0], sys::COMMAND); // L
+    pause(700);
+    hello_and_bubble();
+    shot("address");
+    fix_key();
+    let mut got = None;
+    for _ in 0..30 {
+        pause(100);
+        got = ax::focused_text();
+        // The browser may add a suggestion after it.
+        if got.as_deref().is_some_and(|t| t.starts_with("สวัสดี")) {
+            return Ok(());
+        }
+    }
+    Err(format!("got {got:?}"))
+}
+
+/// What the browser tells Accessibility, which places the bubble.
+fn told() -> Result<(), String> {
+    fresh()?;
+    hello_and_bubble();
+    println!("        {:?}", ax::place("l;ylfu"));
+    tab_after_bubble()
+}
+
+fn tab_after_bubble() -> Result<(), String> {
+    shot("bubble");
+    sys::press(sys::TAB, NONE);
+    holds("สวัสดี")?;
+    if browser::focus() {
+        Ok(())
+    } else {
+        Err("Tab also went to the next box".into())
+    }
+}
+
+/// The same in web pages. All are gone through, whatever fails.
+pub fn browsers(shots: Option<&str>) -> Result<(), String> {
+    if let Some(folder) = shots {
+        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+        let _ = SHOTS.set(folder.into());
+    }
+    // The box, the settings, what it checks (for the log and, in Thai, for
+    // who watches), and the case.
+    let cases: [(&'static str, &str, &str, &'static str, Case); 10] = [
+        ("textarea", "", "Tab takes the word", "กด tab รับคำ", told),
+        ("input", "", "Tab in a one-line box", "ช่องบรรทัดเดียว", told),
+        ("editable", "", "Tab in a styled box", "ช่องแบบแชต", told),
+        (
+            "textarea",
+            "",
+            "Esc leaves it, and Tab goes on",
+            "กด esc ไม่ใช้",
+            escape_then_next_box,
+        ),
+        (
+            "textarea",
+            MANUAL,
+            "Shift+Delete fixes, and again puts back",
+            "shift + delete แก้ แล้วคืนคำเดิม",
+            by_hand,
+        ),
+        (
+            "editable",
+            MANUAL,
+            "Shift+Delete in a styled box",
+            "ช่องแบบแชต shift + delete",
+            by_hand,
+        ),
+        (
+            "textarea",
+            AUTO,
+            "Space fixes on its own",
+            "แก้เองเมื่อเว้นวรรค",
+            on_space,
+        ),
+        (
+            "textarea",
+            "",
+            "Undone once, offered again",
+            "คืนครั้งเดียว ยังเสนออีก",
+            undone_once,
+        ),
+        (
+            "password",
+            "",
+            "A password is left alone",
+            "ช่องรหัสผ่าน ต้องไม่ยุ่ง",
+            password,
+        ),
+        ("textarea", MANUAL, "The address bar", "ช่องที่อยู่เว็บ", address),
+    ];
+    let mut failed = 0;
+    for app in [Browser::Safari, Browser::Chrome] {
+        for (kind, settings, name, title, case) in cases {
+            browser::choose(app, kind, title)?;
+            let name = format!("{}: {name}", app.name());
+            failed += go(&[(&name, settings, None, case)]);
+        }
+    }
+    browser::close();
+    if failed == 0 {
+        Ok(())
+    } else {
+        Err(format!("{failed} of {} failed", 2 * cases.len()))
     }
 }

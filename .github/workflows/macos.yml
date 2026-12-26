@@ -1,4 +1,4 @@
-# The Mac trial: built, tested on a real Mac by typing into TextEdit, and
+# The Mac trial: built, tested on a real Mac by typing into TextEdit, Safari and Chrome, and
 # packed for people to try. Nothing here is a release.
 name: macOS trial
 
@@ -17,7 +17,7 @@ env:
 jobs:
   mac:
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install  # the version in rust-toolchain.toml
@@ -37,6 +37,23 @@ jobs:
           dist/PhitPup.app/Contents/MacOS/phitpup-mac test dist/shots
           # Again: it must not be luck.
           for i in 2 3; do dist/PhitPup.app/Contents/MacOS/phitpup-mac test; done
+      - name: Type into Safari and Chrome
+        if: ${{ !cancelled() }}
+        timeout-minutes: 12
+        run: for i in 1 2; do dist/PhitPup.app/Contents/MacOS/phitpup-mac test-browsers dist/shots; done
+      - name: The same, slower, for a video
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: |
+          mkdir -p dist/shots
+          # Its input must stay open: it stops at the first thing it reads.
+          (tail -f /dev/null | screencapture -v -V 540 dist/shots/browsers.mov) & sleep 3
+          ok=0; PHITPUP_TEST_SLOW=1 dist/PhitPup.app/Contents/MacOS/phitpup-mac test-browsers || ok=1
+          pkill -INT -x screencapture || true
+          for i in $(seq 30); do pgrep -x screencapture >/dev/null || break; sleep 1; done
+          pkill tail || true
+          ls -la dist/shots/*.mov || true
+          exit $ok
       - name: The same while macOS corrects words, as most people have it
         if: ${{ !cancelled() }}
         timeout-minutes: 6

@@ -5,7 +5,8 @@
 //! app in front where its text is ([`ax`]). The words, the model and the
 //! fixing are the shared `phitpup-core`.
 //!
-//! `phitpup-mac test` types into TextEdit and checks what it holds;
+//! `phitpup-mac test` types into TextEdit and checks what it holds, and
+//! `test-browsers` does so in Safari and Chrome;
 //! `phitpup-mac thai` adds the Thai keyboard for that test; `--page` opens
 //! the window on a page, or the menu.
 
@@ -39,6 +40,7 @@ fn main() -> std::process::ExitCode {
         Some("test") => test::run(args.get(1).map(String::as_str)),
         Some("thai") => sys::enable_thai(),
         Some("test-corrected") => test::corrected(args.get(1).map(String::as_str)),
+        Some("test-browsers") => test::browsers(args.get(1).map(String::as_str)),
         Some("--page") => ui::run(args.get(1).cloned()),
         // Finder may add an argument of its own.
         _ => ui::run(None),
