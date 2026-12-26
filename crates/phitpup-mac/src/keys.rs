@@ -239,6 +239,11 @@ impl State {
         self.escaped = None;
     }
 
+    /// The process the last key went to.
+    pub fn target(&self) -> i32 {
+        self.target
+    }
+
     /// The next key goes to `process`.
     fn goes_to(&mut self, process: i32) {
         if process != self.target {

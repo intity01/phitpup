@@ -254,12 +254,18 @@ pub fn offer_changed() {
 fn look() {
     with(|ui| {
         ui.waiting.set(false);
-        let (offer, epoch, typed, config) = {
+        let (offer, epoch, typed, config, target) = {
             let s = app().state();
             let Some(offer) = s.offer.clone() else {
                 return;
             };
-            (offer, s.fixer.epoch(), s.fixer.text(), s.config.clone())
+            (
+                offer,
+                s.fixer.epoch(),
+                s.fixer.text(),
+                s.config.clone(),
+                s.target(),
+            )
         };
         let Some(place) = ui.place(&offer.word) else {
             // Nothing to type in, a password field, or an app too busy to
@@ -267,6 +273,9 @@ fn look() {
             ON_SCREEN.store(false, Ordering::Relaxed);
             ui.bubble.hide();
             if ui.tries.get() < LOOKS {
+                if ui.tries.get() == 0 {
+                    ax::wake(target);
+                }
                 ui.tries.set(ui.tries.get() + 1);
                 ui.waiting.set(true);
                 sys::on_main(SLOW_LOOK, look);

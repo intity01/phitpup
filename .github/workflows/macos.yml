@@ -67,6 +67,11 @@ jobs:
           for k in SpellingCorrection Capitalization TextCompletion; do defaults write -g NSAutomatic${k}Enabled -bool false; done
           # Or macOS asks, the first time, whether to open what was downloaded.
           case $WHAT in *chrome) sudo xattr -dr com.apple.quarantine "/Applications/Google Chrome.app";; esac
+          # The rented Mac's graphics leave Safari's pages empty; drawn without them.
+          for p in WebKit WebKitInternalDebug WebKitExperimental WebKitDebug WebKitPreferences.; do
+            defaults write -g ${p}UseGPUProcessForDOMRenderingEnabled -bool false
+            defaults write -g ${p}AcceleratedDrawingEnabled -bool false
+          done
           $APP thai
       - name: Type into TextEdit
         if: matrix.what == 'textedit'

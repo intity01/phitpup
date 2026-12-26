@@ -14,6 +14,7 @@ const UTF8: u32 = 0x0800_0100;
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
     fn AXUIElementCreateSystemWide() -> Ref;
+    fn AXUIElementCreateApplication(process: i32) -> Ref;
     fn AXUIElementSetMessagingTimeout(element: Ref, seconds: f32) -> i32;
     fn AXUIElementCopyAttributeValue(element: Ref, name: Ref, value: *mut Ref) -> i32;
     fn AXUIElementCopyParameterizedAttributeValue(
@@ -131,6 +132,20 @@ fn focused() -> Option<Cf> {
     let el = everything.ask(c"AXFocusedUIElement", None)?;
     let kind = el.ask(c"AXSubrole", None).and_then(|k| k.text());
     (kind.as_deref() != Some("AXSecureTextField")).then_some(el)
+}
+
+/// Asks a program what it is. Chrome, and the many apps made with it, say
+/// nothing about their pages until someone does: it saves them work.
+pub fn wake(process: i32) {
+    // SAFETY: plain calls; a process that is gone only gives an error.
+    let program = unsafe {
+        let Some(program) = owned(AXUIElementCreateApplication(process)) else {
+            return;
+        };
+        AXUIElementSetMessagingTimeout(program.0, PATIENCE);
+        program
+    };
+    let _ = program.ask(c"AXRole", None);
 }
 
 /// All the text of the box with the focus, for the test.
