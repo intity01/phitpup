@@ -1,5 +1,5 @@
-# The Mac trial: built, tested on a real Mac by typing into TextEdit, Safari and Chrome, and
-# packed for people to try. Nothing here is a release.
+# The Mac trial: built, tested on real Macs by typing into TextEdit, Safari
+# and Chrome, and packed for people to try. Nothing here is a release.
 name: macOS trial
 
 on:
@@ -15,74 +15,88 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  mac:
+  check:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install  # the version in rust-toolchain.toml
-      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: cargo clippy -p phitpup-core -p phitpup-mac --all-targets -- -D warnings
       - run: cargo test -p phitpup-core -p phitpup-mac
+
+  build:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - name: Build for both kinds of Mac
         run: |
-          for t in aarch64 x86_64; do cargo build --release -p phitpup-mac --target $t-apple-darwin; done
+          cargo build --release -p phitpup-mac --target aarch64-apple-darwin --target x86_64-apple-darwin
           crates/phitpup-mac/bundle.sh dist
-      - name: Type into TextEdit
-        timeout-minutes: 10
-        run: |
-          # macOS's own corrections would change the words the test types.
-          for k in SpellingCorrection Capitalization TextCompletion; do defaults write -g NSAutomatic${k}Enabled -bool false; done
-          dist/PhitPup.app/Contents/MacOS/phitpup-mac thai
-          dist/PhitPup.app/Contents/MacOS/phitpup-mac test dist/shots
-          # Again: it must not be luck.
-          for i in 2 3; do dist/PhitPup.app/Contents/MacOS/phitpup-mac test; done
-      - name: Why Safari shows an empty page here
-        continue-on-error: true
-        timeout-minutes: 3
-        run: |
-          mkdir -p dist/shots /tmp/w && cd /tmp/w && echo '<h1>Hello page</h1><textarea>abc</textarea>' > index.html
-          python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 & sleep 1
-          s() { sleep 6; screencapture -x "$GITHUB_WORKSPACE/dist/shots/blank-$1.png"; }
-          open -F -a Safari http://127.0.0.1:8765/; s 1-plain
-          open -a Finder; sleep 1; open -a Safari; s 2-front-again
-          killall -9 Safari; sleep 1
-          for p in WebKit WebKitInternalDebug WebKitExperimental WebKitDebug WebKitPreferences.; do
-            defaults write -g ${p}UseGPUProcessForDOMRenderingEnabled -bool false
-            defaults write -g ${p}AcceleratedDrawingEnabled -bool false
-          done
-          open -F -a Safari http://127.0.0.1:8765/; s 3-no-gpu-process
-          killall -9 Safari; pkill -f http.server || true
-      - name: Type into Safari and Chrome
-        if: ${{ !cancelled() }}
-        timeout-minutes: 12
-        run: |
-          # Or macOS asks, the first time, whether to open what was downloaded.
-          sudo xattr -dr com.apple.quarantine "/Applications/Google Chrome.app"
-          for i in 1 2; do dist/PhitPup.app/Contents/MacOS/phitpup-mac test-browsers dist/shots; done
-      - name: The same, slower, for a video
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
+      - uses: actions/upload-artifact@v7
+        with:
+          name: phitpup-mac-trial
+          path: dist/PhitPup-mac-trial.zip
+
+  # Each on a Mac of its own, at the same time.
+  type:
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [textedit, corrected, safari, chrome, video-safari, video-chrome]
+    env:
+      APP: dist/PhitPup.app/Contents/MacOS/phitpup-mac
+      WHAT: ${{ matrix.what }}
+    steps:
+      - uses: actions/checkout@v7
+        if: matrix.what == 'textedit'
+      - uses: actions/download-artifact@v8
+        with:
+          name: phitpup-mac-trial
+          path: zip
+      - name: Set up the Mac
         run: |
           mkdir -p dist/shots
-          pkill -x phitpup-mac || true  # left by a step that ran out of time
+          ditto -x -k zip/PhitPup-mac-trial.zip dist
+          # macOS's own corrections would change the words the test types.
+          for k in SpellingCorrection Capitalization TextCompletion; do defaults write -g NSAutomatic${k}Enabled -bool false; done
+          # Or macOS asks, the first time, whether to open what was downloaded.
+          case $WHAT in *chrome) sudo xattr -dr com.apple.quarantine "/Applications/Google Chrome.app";; esac
+          $APP thai
+      - name: Type into TextEdit
+        if: matrix.what == 'textedit'
+        run: |
+          $APP test dist/shots
+          # Again: it must not be luck.
+          for i in 2 3; do $APP test; done
+      - name: The same while macOS corrects words, as most people have it
+        if: matrix.what == 'corrected'
+        run: |
+          for k in SpellingCorrection Capitalization; do defaults write -g NSAutomatic${k}Enabled -bool true; done
+          for i in 1 2 3; do $APP test-corrected dist/shots; done
+      - name: Type into a browser
+        if: matrix.what == 'safari' || matrix.what == 'chrome'
+        run: |
+          ok=0
+          for i in 1 2; do $APP test-browsers $WHAT dist/shots || ok=1; done
+          exit $ok
+      - name: The same, slower, for a video
+        if: startsWith(matrix.what, 'video-')
+        run: |
           # Its input must stay open: it stops at the first thing it reads.
-          (tail -f /dev/null | screencapture -v -V 540 dist/shots/browsers.mov) & sleep 3
-          ok=0; PHITPUP_TEST_SLOW=1 dist/PhitPup.app/Contents/MacOS/phitpup-mac test-browsers || ok=1
+          (tail -f /dev/null | screencapture -v -V 480 dist/shots/$WHAT.mov) & sleep 3
+          ok=0; PHITPUP_TEST_SLOW=1 $APP test-browsers ${WHAT#video-} || ok=1
           pkill -INT -x screencapture || true
           for i in $(seq 30); do pgrep -x screencapture >/dev/null || break; sleep 1; done
-          pkill tail || true
-          ls -la dist/shots/*.mov || true
+          pkill -x tail || true
           exit $ok
-      - name: The same while macOS corrects words, as most people have it
-        if: ${{ !cancelled() }}
-        timeout-minutes: 6
-        run: |
-          pkill -x phitpup-mac || true
-          for k in SpellingCorrection Capitalization; do defaults write -g NSAutomatic${k}Enabled -bool true; done
-          for i in 1 2 3; do dist/PhitPup.app/Contents/MacOS/phitpup-mac test-corrected dist/shots; done
       - name: Where it stopped, if it did
-        if: failure()
+        if: failure() && matrix.what == 'textedit'
         timeout-minutes: 4
         run: |
           cargo build -q -p phitpup-mac
@@ -90,7 +104,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: phitpup-mac-trial
-          path: |
-            dist/PhitPup-mac-trial.zip
-            dist/shots
+          name: shots-${{ matrix.what }}
+          path: dist/shots
+          if-no-files-found: ignore

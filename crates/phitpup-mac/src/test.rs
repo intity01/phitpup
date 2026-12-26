@@ -583,8 +583,9 @@ fn tab_after_bubble() -> Result<(), String> {
     }
 }
 
-/// The same in web pages. All are gone through, whatever fails.
-pub fn browsers(shots: Option<&str>) -> Result<(), String> {
+/// The same in web pages, in the browser named by `only` or in both. All
+/// are gone through, whatever fails.
+pub fn browsers(only: Option<&str>, shots: Option<&str>) -> Result<(), String> {
     if let Some(folder) = shots {
         std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
         let _ = SHOTS.set(folder.into());
@@ -640,7 +641,13 @@ pub fn browsers(shots: Option<&str>) -> Result<(), String> {
         ("textarea", MANUAL, "The address bar", "ช่องที่อยู่เว็บ", address),
     ];
     let mut failed = 0;
-    for app in [Browser::Safari, Browser::Chrome] {
+    let mut apps = vec![Browser::Safari, Browser::Chrome];
+    apps.retain(|a| only.is_none_or(|o| o.eq_ignore_ascii_case(a.name())));
+    if apps.is_empty() {
+        return Err("safari or chrome?".into());
+    }
+    let all = apps.len() * cases.len();
+    for app in apps {
         for (kind, settings, name, title, case) in cases {
             browser::choose(app, kind, title)?;
             let name = format!("{}: {name}", app.name());
@@ -651,6 +658,6 @@ pub fn browsers(shots: Option<&str>) -> Result<(), String> {
     if failed == 0 {
         Ok(())
     } else {
-        Err(format!("{failed} of {} failed", 2 * cases.len()))
+        Err(format!("{failed} of {all} failed"))
     }
 }

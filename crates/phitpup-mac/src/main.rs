@@ -40,7 +40,10 @@ fn main() -> std::process::ExitCode {
         Some("test") => test::run(args.get(1).map(String::as_str)),
         Some("thai") => sys::enable_thai(),
         Some("test-corrected") => test::corrected(args.get(1).map(String::as_str)),
-        Some("test-browsers") => test::browsers(args.get(1).map(String::as_str)),
+        Some("test-browsers") => test::browsers(
+            args.get(1).map(String::as_str),
+            args.get(2).map(String::as_str),
+        ),
         Some("--page") => ui::run(args.get(1).cloned()),
         // Finder may add an argument of its own.
         _ => ui::run(None),
