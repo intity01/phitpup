@@ -232,6 +232,8 @@ fn gate() {
 /// How long the app gets before the first look at its text.
 const FIRST_LOOK: u32 = 30;
 const NEXT_LOOK: u32 = 40;
+/// Until an app that did not answer at all is asked again.
+const SLOW_LOOK: u32 = 150;
 const LOOKS: u32 = 6;
 
 /// The word offered is another one, or there is none.
@@ -260,9 +262,16 @@ fn look() {
             (offer, s.fixer.epoch(), s.fixer.text(), s.config.clone())
         };
         let Some(place) = ui.place(&offer.word) else {
-            // Nothing to type in, or a password field.
+            // Nothing to type in, a password field, or an app too busy to
+            // answer, as a browser just opened is: that one is asked again.
             ON_SCREEN.store(false, Ordering::Relaxed);
-            return ui.bubble.hide();
+            ui.bubble.hide();
+            if ui.tries.get() < LOOKS {
+                ui.tries.set(ui.tries.get() + 1);
+                ui.waiting.set(true);
+                sys::on_main(SLOW_LOOK, look);
+            }
+            return;
         };
         if place.before == Before::Other && ui.tries.get() < LOOKS {
             ui.tries.set(ui.tries.get() + 1);

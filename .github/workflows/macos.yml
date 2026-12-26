@@ -37,15 +37,35 @@ jobs:
           dist/PhitPup.app/Contents/MacOS/phitpup-mac test dist/shots
           # Again: it must not be luck.
           for i in 2 3; do dist/PhitPup.app/Contents/MacOS/phitpup-mac test; done
+      - name: Why Safari shows an empty page here
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          mkdir -p dist/shots /tmp/w && cd /tmp/w && echo '<h1>Hello page</h1><textarea>abc</textarea>' > index.html
+          python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 & sleep 1
+          s() { sleep 6; screencapture -x "$GITHUB_WORKSPACE/dist/shots/blank-$1.png"; }
+          open -F -a Safari http://127.0.0.1:8765/; s 1-plain
+          open -a Finder; sleep 1; open -a Safari; s 2-front-again
+          killall -9 Safari; sleep 1
+          for p in WebKit WebKitInternalDebug WebKitExperimental WebKitDebug WebKitPreferences.; do
+            defaults write -g ${p}UseGPUProcessForDOMRenderingEnabled -bool false
+            defaults write -g ${p}AcceleratedDrawingEnabled -bool false
+          done
+          open -F -a Safari http://127.0.0.1:8765/; s 3-no-gpu-process
+          killall -9 Safari; pkill -f http.server || true
       - name: Type into Safari and Chrome
         if: ${{ !cancelled() }}
         timeout-minutes: 12
-        run: for i in 1 2; do dist/PhitPup.app/Contents/MacOS/phitpup-mac test-browsers dist/shots; done
+        run: |
+          # Or macOS asks, the first time, whether to open what was downloaded.
+          sudo xattr -dr com.apple.quarantine "/Applications/Google Chrome.app"
+          for i in 1 2; do dist/PhitPup.app/Contents/MacOS/phitpup-mac test-browsers dist/shots; done
       - name: The same, slower, for a video
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: |
           mkdir -p dist/shots
+          pkill -x phitpup-mac || true  # left by a step that ran out of time
           # Its input must stay open: it stops at the first thing it reads.
           (tail -f /dev/null | screencapture -v -V 540 dist/shots/browsers.mov) & sleep 3
           ok=0; PHITPUP_TEST_SLOW=1 dist/PhitPup.app/Contents/MacOS/phitpup-mac test-browsers || ok=1
@@ -58,6 +78,7 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 6
         run: |
+          pkill -x phitpup-mac || true
           for k in SpellingCorrection Capitalization; do defaults write -g NSAutomatic${k}Enabled -bool true; done
           for i in 1 2 3; do dist/PhitPup.app/Contents/MacOS/phitpup-mac test-corrected dist/shots; done
       - name: Where it stopped, if it did
