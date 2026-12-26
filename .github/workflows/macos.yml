@@ -93,14 +93,11 @@ jobs:
       - name: The same, slower, for a video
         if: startsWith(matrix.what, 'video-')
         run: |
-          # Ctrl-C ends the recording, but the shell has what runs behind it
-          # ignore that; Python gives it back. It ends by itself after 330 s.
-          tail -f /dev/null | python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' \
-            screencapture -v -V 330 dist/shots/$WHAT.mov &
-          sleep 3
+          # Kept only if it runs its full time: stopped early, there is no
+          # file. The cases take 130 to 160 s. Its input must stay open.
+          (tail -f /dev/null | screencapture -v -V 185 dist/shots/$WHAT.mov) & sleep 3
           ok=0; PHITPUP_TEST_SLOW=1 $APP test-browsers ${WHAT#video-} || ok=1
-          pkill -INT -x screencapture || true
-          for i in $(seq 200); do pgrep -x screencapture >/dev/null || break; sleep 1; done
+          for i in $(seq 120); do pgrep -x screencapture >/dev/null || break; sleep 1; done
           pkill -x tail || true
           ls -la dist/shots
           exit $ok
